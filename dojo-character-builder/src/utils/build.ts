@@ -86,6 +86,34 @@ export function selectedStyleFamilies(data: BuilderData, build: CharacterBuild):
     .filter(Boolean) as string[];
 }
 
+// Reject data that normalization would silently truncate or cannot safely interpret.
+export function unsupportedBuildReason(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "Неверный формат героя";
+  const b = value as Record<string, unknown>;
+  const allowed = new Set(["schemaVersion", "characterName", "playerName", "creationPath", "archetypeId", "archetypeIds", "statId", "skillIds", "customSkill", "stances", "notes", "portrait", "updatedAt"]);
+  if (b.schemaVersion !== undefined && b.schemaVersion !== 2) return "Неподдерживаемая версия героя";
+  if (Object.keys(b).some((key) => !allowed.has(key))) return "Герой содержит неподдерживаемые поля";
+  if (b.creationPath !== undefined && !["adept", "chimera", "vortex"].includes(String(b.creationPath))) return "Неизвестный тип героя";
+  const limit = b.creationPath === "chimera" ? 2 : b.creationPath === "vortex" ? 3 : 1;
+  for (const [key, max] of [["archetypeIds", limit], ["skillIds", 3], ["stances", 3]] as const) {
+    if (b[key] !== undefined && (!Array.isArray(b[key]) || (b[key] as unknown[]).length > max)) return `Неподдерживаемые данные: ${key}`;
+  }
+  for (const key of ["characterName", "playerName", "archetypeId", "statId", "customSkill", "notes", "portrait", "updatedAt"]) {
+    if (b[key] !== undefined && typeof b[key] !== "string") return `Неверный формат: ${key}`;
+  }
+  for (const key of ["archetypeIds", "skillIds"]) {
+    if (Array.isArray(b[key]) && (b[key] as unknown[]).some((entry) => typeof entry !== "string")) return `Неверный формат: ${key}`;
+    if (Array.isArray(b[key]) && new Set(b[key] as unknown[]).size !== (b[key] as unknown[]).length) return `Повторяющиеся данные: ${key}`;
+  }
+  if (typeof b.portrait === "string" && !b.portrait.startsWith("data:image/")) return "Неподдерживаемый формат портрета";
+  if (Array.isArray(b.stances) && b.stances.some((x) => {
+    if (!x || typeof x !== "object" || Array.isArray(x)) return true;
+    const stance = x as Record<string, unknown>;
+    return Object.keys(stance).some((key) => !["id", "name", "formId", "styleId"].includes(key)) || typeof stance.id !== "string" || typeof stance.name !== "string" || ["formId", "styleId"].some((key) => stance[key] !== undefined && typeof stance[key] !== "string");
+  })) return "Неверный формат стоек";
+  return undefined;
+}
+
 export function normalizeBuild(data: BuilderData, build: Partial<CharacterBuild>): CharacterBuild {
   const fallbackStances = [
     { id: "stance-1", name: "Стойка 1" },
@@ -176,6 +204,14 @@ export function validateBuild(data: BuilderData, build: CharacterBuild): Validat
     if (stance.styleId) usedStyles.set(stance.styleId, (usedStyles.get(stance.styleId) ?? 0) + 1);
   });
 
+  if (usedStyles.has("style-запретный-стиль")) {
+    issues.push({
+      level: "error",
+      title: "Запретный стиль пока не поддержан полностью",
+      detail: "Конструктор пока не учитывает вторую форму и её правила. Проверьте эту сборку вручную по книге.",
+    });
+  }
+
   [...usedForms.entries()].forEach(([id, count]) => {
     if (count > 1) {
       const item = itemById(data, id);
@@ -235,12 +271,11 @@ export function validateBuild(data: BuilderData, build: CharacterBuild): Validat
         detail: "У Вихря три выбранных стиля должны быть из разных архетипов.",
       });
     }
-    const matchingAbilityFamilies = [...uniqueFamilies].filter((family) => selectedArchetypeNames.has(family));
-    if (matchingAbilityFamilies.length < 2) {
+    if ([...uniqueFamilies].some((family) => !selectedArchetypeNames.has(family))) {
       issues.push({
         level: "error",
         title: "Способности Вихря не совпадают",
-        detail: "Две способности Вихря должны совпадать с архетипами выбранных стилей; третья может быть любой.",
+        detail: "Каждая способность Вихря должна соответствовать архетипу одного из трёх выбранных стилей.",
       });
     }
     issues.push({

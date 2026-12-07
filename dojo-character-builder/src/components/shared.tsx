@@ -248,11 +248,17 @@ export function RulesPanel({ item, currentPath }: { item?: LibraryItem; currentP
       {archetypeEntries.length > 0 && (
         <section className="rulesSection">
           <h3>Архетипные способности</h3>
-          {archetypeEntries.map(([key, value]) => (
-            <p key={key} className={key === currentPath || key === pathKeyRu(currentPath) ? "currentAbility" : ""}>
-              <strong>{capitalizeRu(key)}:</strong> {value}
-            </p>
+          {archetypeEntries.filter(([key]) => key === currentPath || key === pathKeyRu(currentPath)).map(([key, value]) => (
+            <p key={key} className="currentAbility"><strong>{capitalizeRu(key)}:</strong> {value}</p>
           ))}
+          {archetypeEntries.some(([key]) => key !== currentPath && key !== pathKeyRu(currentPath)) && (
+            <details className="otherAbilities">
+              <summary>Способности других типов героя</summary>
+              {archetypeEntries.filter(([key]) => key !== currentPath && key !== pathKeyRu(currentPath)).map(([key, value]) => (
+                <p key={key}><strong>{capitalizeRu(key)}:</strong> {value}</p>
+              ))}
+            </details>
+          )}
         </section>
       )}
 

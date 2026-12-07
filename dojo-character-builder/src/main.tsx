@@ -26,6 +26,7 @@ import {
   itemsByKind,
   kindLabels,
   normalizeBuild,
+  unsupportedBuildReason,
   safeFileName,
   validateBuild,
 } from "./utils/build";
@@ -68,7 +69,17 @@ const stepOrder = [
   { id: "export", label: "Проверка" },
 ] as const;
 
-type StepId = (typeof stepOrder)[number]["id"];
+const vortexStepOrder = [
+  { id: "path", label: "Подход" },
+  { id: "styles", label: "Стили" },
+  { id: "archetypes", label: "Способности" },
+  { id: "forms", label: "Формы" },
+  { id: "stat", label: "Стать" },
+  { id: "skills", label: "Навыки" },
+  { id: "export", label: "Проверка" },
+] as const;
+
+type StepId = (typeof stepOrder)[number]["id"] | (typeof vortexStepOrder)[number]["id"];
 
 // Хаб-модель: внутри раздела нет глобальной навигации по разделам — только имя
 // текущего раздела и кнопка «На главную». Класс задаёт категорийный цвет (как манифактуры в COMP/CON).
@@ -193,6 +204,30 @@ function loadEnemyRoster(): EnemyBuild[] {
   }
 }
 
+function protectedSavedHeroes(): { raw: string; reason: string } | undefined {
+  try {
+    const raw = window.localStorage.getItem(savedHeroesStorageKey);
+    if (!raw) return undefined;
+    try {
+      const entries: unknown = JSON.parse(raw);
+      if (!Array.isArray(entries) || entries.length > 24 || entries.some((item) => !item || typeof item !== "object" || typeof item.id !== "string" || !item.build || unsupportedBuildReason(item.build))) return { raw, reason: "Картотека содержит записи неизвестного формата" };
+      if (new Set(entries.map((item) => item.id)).size !== entries.length) return { raw, reason: "В картотеке повторяются идентификаторы" };
+      return undefined;
+    } catch { return { raw, reason: "Повреждённые данные картотеки" }; }
+  } catch { return undefined; }
+}
+
+function protectedCurrentBuild(): { raw: string; reason: string } | undefined {
+  try {
+    const raw = window.localStorage.getItem(currentBuildStorageKey);
+    if (!raw) return undefined;
+    try {
+      const reason = unsupportedBuildReason(JSON.parse(raw));
+      return reason ? { raw, reason } : undefined;
+    } catch { return { raw, reason: "Повреждённые данные героя" }; }
+  } catch { return undefined; }
+}
+
 // Текущий герой в билдере: до этого сцена и враг переживали F5, а недособранный герой — нет.
 // Нормализуем на seed-данных; после загрузки builder-data.json билд нормализуется повторно.
 function loadCurrentBuild(): CharacterBuild {
@@ -200,7 +235,9 @@ function loadCurrentBuild(): CharacterBuild {
   try {
     const raw = window.localStorage.getItem(currentBuildStorageKey);
     if (!raw) return emptyBuild();
-    return normalizeBuild(seedData, JSON.parse(raw));
+    const parsed: unknown = JSON.parse(raw);
+    if (unsupportedBuildReason(parsed)) return emptyBuild();
+    return normalizeBuild(seedData, parsed as Partial<CharacterBuild>);
   } catch {
     return emptyBuild();
   }
@@ -280,6 +317,8 @@ function App() {
   const [sceneState, setSceneState] = useState<SceneState>(() => loadSceneState());
   const [encounterPresets, setEncounterPresets] = useState<EncounterPreset[]>(() => loadEncounterPresets());
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
+  const [protectedBuild] = useState(() => protectedCurrentBuild());
+  const [protectedHeroes] = useState(() => protectedSavedHeroes());
   const [build, setBuild] = useState<CharacterBuild>(() => loadCurrentBuild());
   const [savedHeroes, setSavedHeroes] = useState<SavedHero[]>(() => loadSavedHeroes());
   const [activeSavedHeroId, setActiveSavedHeroId] = useState<string | undefined>();
@@ -310,9 +349,23 @@ function App() {
     try { localStorage.setItem("dojo-theme", theme); } catch { /* ignore */ }
   }, [theme]);
   const [activeStep, setActiveStep] = useState<StepId>("path");
+  const currentSteps: readonly { id: StepId; label: string }[] = build.creationPath === "vortex" ? vortexStepOrder : stepOrder;
+  useEffect(() => {
+    if (!currentSteps.some((step) => step.id === activeStep)) setActiveStep("path");
+  }, [activeStep, currentSteps]);
   const [activeStanceId, setActiveStanceId] = useState("stance-1");
+  useEffect(() => {
+    if (!build.stances.some((stance) => stance.id === activeStanceId) && build.stances[0]) {
+      setActiveStanceId(build.stances[0].id);
+    }
+  }, [build.stances, activeStanceId]);
   const [inspectedItemId, setInspectedItemId] = useState<string | undefined>();
+  const [showItemDetails, setShowItemDetails] = useState(false);
   const [query, setQuery] = useState("");
+  useEffect(() => { setQuery(""); }, [activeStep, activeKind]);
+  const [pendingSkillId, setPendingSkillId] = useState<string | undefined>();
+  const formSelectionKey = build.stances.map((stance) => `${stance.id}:${stance.formId ?? ""}`).join("|");
+  useEffect(() => { setPendingSkillId(undefined); }, [activeStep, activeSavedHeroId, activeMode, heroSection, build.creationPath, formSelectionKey]);
   const [importMessage, setImportMessage] = useState("");
 
   useEffect(() => {
@@ -345,7 +398,7 @@ function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(savedHeroesStorageKey, JSON.stringify(savedHeroes));
+      if (!protectedHeroes) window.localStorage.setItem(savedHeroesStorageKey, JSON.stringify(savedHeroes));
     } catch {
       // Local storage can be unavailable in hardened browser modes; the in-memory list still works for the session.
     }
@@ -385,7 +438,7 @@ function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(currentBuildStorageKey, JSON.stringify(build));
+      if (!protectedBuild) window.localStorage.setItem(currentBuildStorageKey, JSON.stringify(build));
     } catch {
       // The in-progress build stays in memory for the session.
     }
@@ -492,7 +545,7 @@ function App() {
 
   const visibleItems = useMemo(() => {
     let source = itemsByKind(data, activeKind);
-    if (activeKind === "style" && build.creationPath !== "vortex" && build.archetypeIds.length > 0) {
+    if (activeKind === "style" && build.creationPath !== "vortex") {
       const allowedFamilies = new Set(chosenArchetypes.map((item) => item.nameRu));
       source = source.filter((item) => item.family && allowedFamilies.has(item.family));
     }
@@ -520,14 +573,17 @@ function App() {
       build: { ...heroBuild, updatedAt },
     };
     const isNewRecord = !savedHeroes.some((hero) => hero.id === id);
-    const evictedName = isNewRecord && savedHeroes.length >= 24 ? savedHeroes[savedHeroes.length - 1].name : undefined;
+    if (isNewRecord && savedHeroes.length >= 24) throw new Error("Картотека заполнена: сохранение отменено, существующие герои не изменены.");
+    const evictedName = undefined;
     setSavedHeroes((current) => [record, ...current.filter((hero) => hero.id !== id)].slice(0, 24));
     setActiveSavedHeroId(id);
     return { record, evictedName };
   }
 
   function saveCurrentHero() {
-    const { record, evictedName } = upsertSavedHeroFromBuild(build, activeSavedHeroId);
+    let saved: ReturnType<typeof upsertSavedHeroFromBuild>;
+    try { saved = upsertSavedHeroFromBuild(build, activeSavedHeroId); } catch (error) { setImportMessage(error instanceof Error ? error.message : "Сохранение отменено."); return; }
+    const { record, evictedName } = saved;
     setImportMessage(
       evictedName
         ? `Сохранено: ${record.name}. Достигнут лимит в 24 сохранения — удалено самое старое: ${evictedName}.`
@@ -536,6 +592,9 @@ function App() {
   }
 
   function loadSavedHero(hero: SavedHero) {
+    const reason = unsupportedBuildReason(hero.build);
+    if (reason) { setImportMessage(`${reason}. Сохранение не изменено.`); return; }
+    setPendingSkillId(undefined);
     setBuild(normalizeBuild(data, hero.build));
     setActiveSavedHeroId(hero.id);
     setHeroSection("builder");
@@ -548,6 +607,9 @@ function App() {
   }
 
   function openSavedHeroSheet(hero: SavedHero) {
+    const reason = unsupportedBuildReason(hero.build);
+    if (reason) { setImportMessage(`${reason}. Сохранение не изменено.`); return; }
+    setPendingSkillId(undefined);
     setBuild(normalizeBuild(data, hero.build));
     setActiveSavedHeroId(hero.id);
     setHeroSection("sheet");
@@ -881,6 +943,7 @@ function App() {
   }
 
   async function pushToCloud() {
+    if (protectedBuild) { setImportMessage("Облачное сохранение отключено: скачайте исходные данные защищённого героя."); return; }
     if (!cloudConfig) return;
     setCloudBusy(true);
     try {
@@ -903,13 +966,23 @@ function App() {
         setImportMessage("В облаке пока нет сохранённой копии — сначала нажмите «В облако».");
         return;
       }
+      const cloudHeroes: unknown = snapshot.savedHeroes ?? [];
+      if (!Array.isArray(cloudHeroes) || cloudHeroes.length > 24 || cloudHeroes.some((hero) => !hero || typeof hero !== "object" || typeof hero.id !== "string" || !hero.build) || new Set(cloudHeroes.map((hero) => hero.id)).size !== cloudHeroes.length) {
+        throw new Error("Картотека облачной копии имеет неподдерживаемый формат. Локальные данные не изменены.");
+      }
+      const heroInputs = [snapshot.currentBuild, ...cloudHeroes.map((hero) => hero.build)].filter(Boolean);
+      const unsupported = heroInputs.map(unsupportedBuildReason).find(Boolean);
+      if (unsupported) throw new Error(`${unsupported}. Облачная копия не загружена; локальные данные не изменены.`);
       setSavedHeroes(Array.isArray(snapshot.savedHeroes) ? snapshot.savedHeroes.filter((hero) => hero && typeof hero.id === "string" && hero.build) : []);
       setParties(Array.isArray(snapshot.parties) ? snapshot.parties.map(normalizeParty) : []);
       setEncounterPresets(Array.isArray(snapshot.encounterPresets) ? snapshot.encounterPresets : []);
       setSceneState({ ...emptySceneState(), ...(snapshot.scene ?? {}) });
       setEnemyRoster(Array.isArray(snapshot.enemyRoster) ? snapshot.enemyRoster.map((enemy) => normalizeEnemyBuild(enemy)) : []);
       if (snapshot.enemyBuild) setEnemyBuild(normalizeEnemyBuild(snapshot.enemyBuild));
-      if (snapshot.currentBuild) setBuild(normalizeBuild(data, snapshot.currentBuild));
+      if (snapshot.currentBuild) {
+        setPendingSkillId(undefined);
+        setBuild(normalizeBuild(data, snapshot.currentBuild));
+      }
       setActivePartyId(undefined);
       setImportMessage(`Прогресс загружен из облака (копия от ${new Date(snapshot.savedAt).toLocaleString()}).`);
     } catch (error) {
@@ -926,10 +999,34 @@ function App() {
     }
   }
 
+  function goToBuilderStep(step: StepId) {
+    setActiveStep(step);
+    if (step === "archetypes") setActiveKind("archetype");
+    if (step === "stances" || step === "forms") setActiveKind("form");
+    if (step === "styles") setActiveKind("style");
+    if (step === "forms" || step === "styles") {
+      const firstEmpty = build.stances.find((slot) => step === "forms" ? !slot.formId : !slot.styleId);
+      if (firstEmpty) setActiveStanceId(firstEmpty.id);
+    }
+    if (step === "stat") setActiveKind("stat");
+    if (step === "skills") setActiveKind("skill");
+  }
+
   function setCreationPath(path: CreationPath) {
     const limit = creationPathLimit(path);
+    if (build.creationPath !== path) {
+      const styleFamilies = new Set(build.stances.map((stance) => itemById(data, stance.styleId)?.family).filter(Boolean));
+      const vortexArchetypeIds = new Set(data.items.filter((item) => item.kind === "archetype" && styleFamilies.has(item.nameRu)).map((item) => item.id));
+      const losesArchetypes = path === "vortex"
+        ? build.archetypeIds.some((id) => !vortexArchetypeIds.has(id))
+        : build.archetypeIds.length > limit;
+      if (losesArchetypes && !window.confirm(`При смене типа список архетипных способностей изменится. Формы и стили сохранятся; их совместимость нужно будет проверить. Продолжить?`)) return;
+    }
     setBuild((current) => {
-      const archetypeIds = current.archetypeIds.slice(0, limit);
+      const fromStyles = [...new Set(current.stances.map((stance) => itemById(data, stance.styleId)?.family).filter(Boolean))]
+        .map((family) => data.items.find((item) => item.kind === "archetype" && item.nameRu === family)?.id)
+        .filter((id): id is string => Boolean(id));
+      const archetypeIds = path === "vortex" ? fromStyles : current.archetypeIds.slice(0, limit);
       return {
         ...current,
         creationPath: path,
@@ -938,8 +1035,14 @@ function App() {
         updatedAt: new Date().toISOString(),
       };
     });
-    setActiveKind("archetype");
-    setActiveStep("archetypes");
+    if (path === "vortex") {
+      setActiveKind("style");
+      setActiveStanceId((build.stances.find((stance) => !stance.styleId) ?? build.stances[0]).id);
+      setActiveStep("styles");
+    } else {
+      setActiveKind("archetype");
+      setActiveStep("archetypes");
+    }
   }
 
   function toggleArchetype(item: LibraryItem) {
@@ -968,45 +1071,92 @@ function App() {
   function setStanceValue(stanceId: string, patch: Partial<CharacterBuild["stances"][number]>) {
     setBuild((current) => {
       const stances = current.stances.map((stance) => (stance.id === stanceId ? { ...stance, ...patch } : stance));
+      const previousFormSkills = syncSkillsForStances(current.stances);
+      const replacementSkill = current.skillIds.find((id) => !previousFormSkills.includes(id));
+      const nextFormSkills = patch.formId ? syncSkillsForStances(stances) : current.skillIds;
+      if (patch.formId && replacementSkill && !nextFormSkills.includes(replacementSkill)) {
+        if (nextFormSkills.length < 3) {
+          nextFormSkills.push(replacementSkill);
+        } else {
+          const replacementIndex = Math.min(current.skillIds.indexOf(replacementSkill), nextFormSkills.length - 1);
+          nextFormSkills[replacementIndex] = replacementSkill;
+        }
+      }
+      const vortexArchetypes = current.creationPath === "vortex" && patch.styleId
+        ? [...new Set(stances.map((stance) => itemById(data, stance.styleId)?.family).filter(Boolean))]
+            .map((family) => data.items.find((item) => item.kind === "archetype" && item.nameRu === family)?.id)
+            .filter((id): id is string => Boolean(id))
+        : current.archetypeIds;
       return {
         ...current,
         updatedAt: new Date().toISOString(),
         stances,
-        skillIds: patch.formId ? syncSkillsForStances(stances) : current.skillIds,
+        archetypeIds: vortexArchetypes,
+        archetypeId: vortexArchetypes[0],
+        skillIds: nextFormSkills,
       };
     });
   }
 
   function toggleSkill(item: LibraryItem) {
+    if (!build.skillIds.includes(item.id) && build.skillIds.length >= 3) {
+      setPendingSkillId(item.id);
+      return;
+    }
+    setPendingSkillId(undefined);
     setBuild((current) => {
       const exists = current.skillIds.includes(item.id);
-      const next = exists ? current.skillIds.filter((id) => id !== item.id) : [...current.skillIds, item.id].slice(-3);
+      const next = exists ? current.skillIds.filter((id) => id !== item.id) : [...current.skillIds, item.id];
       return { ...current, skillIds: next, updatedAt: new Date().toISOString() };
     });
+  }
+
+  function replaceSkill(previousId: string) {
+    if (!pendingSkillId) return;
+    setBuild((current) => ({ ...current, skillIds: current.skillIds.map((id) => id === previousId ? pendingSkillId : id), updatedAt: new Date().toISOString() }));
+    setPendingSkillId(undefined);
   }
 
   function addItemToBuild(item: LibraryItem) {
     setInspectedItemId(item.id);
     if (activeMode !== "heroes") return;
     if (item.kind === "archetype") {
+      setActiveStep("archetypes");
       toggleArchetype(item);
       return;
     }
     if (item.kind === "stat") {
       patchBuild({ statId: item.id });
-      setActiveStep("skills");
+      setActiveStep("stat");
       return;
     }
     if (item.kind === "skill") {
+      setActiveStep("skills");
       toggleSkill(item);
       return;
     }
     if (item.kind === "form") {
+      setActiveStep(build.creationPath === "vortex" ? "forms" : "stances");
       setStanceValue(activeStanceId, { formId: item.id });
+      const currentSlot = build.stances.find((stance) => stance.id === activeStanceId);
+      if (build.creationPath !== "vortex" && !currentSlot?.styleId) setActiveKind("style");
+      const nextEmpty = build.stances.find((stance) => stance.id !== activeStanceId && (build.creationPath === "vortex" ? !stance.formId : !stance.formId || !stance.styleId));
+      if (nextEmpty && (build.creationPath === "vortex" || currentSlot?.styleId)) {
+        setActiveStanceId(nextEmpty.id);
+        if (build.creationPath !== "vortex") setActiveKind(nextEmpty.formId ? "style" : "form");
+      }
       return;
     }
     if (item.kind === "style") {
+      setActiveStep(build.creationPath === "vortex" ? "styles" : "stances");
       setStanceValue(activeStanceId, { styleId: item.id });
+      const currentSlot = build.stances.find((stance) => stance.id === activeStanceId);
+      if (build.creationPath !== "vortex" && !currentSlot?.formId) setActiveKind("form");
+      const nextEmpty = build.stances.find((stance) => stance.id !== activeStanceId && (build.creationPath === "vortex" ? !stance.styleId : !stance.formId || !stance.styleId));
+      if (nextEmpty && (build.creationPath === "vortex" || currentSlot?.formId)) {
+        setActiveStanceId(nextEmpty.id);
+        if (build.creationPath !== "vortex") setActiveKind(nextEmpty.formId ? "style" : "form");
+      }
     }
   }
 
@@ -1023,6 +1173,12 @@ function App() {
   function importJsonPayload(payload: unknown, sourceName = "файл") {
     const record = payload as { type?: string; build?: unknown; scene?: SceneState; roster?: EnemyBuild[]; current?: EnemyBuild; party?: Party; heroes?: SavedHero[] };
     if (record.type?.includes("party") && record.party) {
+      const unsupported = (record.heroes ?? []).map((hero) => unsupportedBuildReason(hero.build)).find(Boolean);
+      if (unsupported) throw new Error(`${unsupported}. Пачка не импортирована.`);
+      const incomingIds = new Set((record.heroes ?? []).map((hero) => hero.id));
+      if (savedHeroes.filter((hero) => !incomingIds.has(hero.id)).length + incomingIds.size > 24) throw new Error("В картотеке недостаточно места; импорт отменён без изменений.");
+      if ((record.heroes ?? []).some((hero) => savedHeroes.some((old) => old.id === hero.id))) throw new Error("Герой с таким идентификатором уже есть в картотеке; импорт отменён без изменений.");
+      if (incomingIds.size !== (record.heroes ?? []).length) throw new Error("В файле повторяются идентификаторы героев; импорт отменён.");
       const party = normalizeParty(record.party);
       const incomingHeroes = (record.heroes ?? []).filter((hero) => hero && typeof hero.id === "string" && hero.build);
       // Герои из файла подселяются в картотеку без дублей (совпадение по id = обновление).
@@ -1038,8 +1194,12 @@ function App() {
       return;
     }
     if (record.type?.includes("character") || (record.build && Array.isArray((record.build as CharacterBuild).stances))) {
-      const imported = normalizeBuild(data, (record.build ?? payload) as Partial<CharacterBuild>);
+      const rawBuild = record.build ?? payload;
+      const unsupported = unsupportedBuildReason(rawBuild);
+      if (unsupported) throw new Error(`${unsupported}. Герой не импортирован, исходный файл не изменён.`);
+      const imported = normalizeBuild(data, rawBuild as Partial<CharacterBuild>);
       const { record: saved, evictedName } = upsertSavedHeroFromBuild(imported);
+      setPendingSkillId(undefined);
       setBuild(saved.build);
       setActiveMode("heroes");
       setHeroSection("builder");
@@ -1220,6 +1380,10 @@ function App() {
     );
   }
 
+  if (protectedBuild || protectedHeroes) {
+    const protectedData = protectedBuild ?? protectedHeroes!;
+    return <main className="appShell" style={{ padding: 32 }}><div role="alert"><h1>Данные сохранены без изменений</h1><p>{protectedData.reason}. Эта версия не может безопасно открыть данные; редактирование и синхронизация отключены.</p>{protectedBuild && <button onClick={() => downloadText("исходный-герой.json", protectedBuild.raw)}>Скачать исходного героя</button>}{protectedHeroes && <button onClick={() => downloadText("исходная-картотека.json", protectedHeroes.raw)}>Скачать исходную картотеку</button>}</div></main>;
+  }
   return (
     <main className="appShell">
       <header className={`topbar ${activeMode === "home" ? "topbarHome" : "topbarSection"}`}>
@@ -1252,8 +1416,8 @@ function App() {
         </div>
       </header>
 
-      <section className={`workspace ${activeMode}Layout`}>
-        {activeMode === "heroes" && (
+      <section className={`workspace ${activeMode}Layout ${activeMode === "heroes" && (heroSection !== "builder" || activeStep === "path" || activeStep === "export" || (build.creationPath === "vortex" && activeStep === "archetypes")) ? "builderFocused" : ""}`}>
+        {activeMode === "heroes" && heroSection === "builder" && activeStep !== "path" && activeStep !== "export" && !(build.creationPath === "vortex" && activeStep === "archetypes") && (
         <aside className="libraryPanel">
           <div className="panelHeader">
             <h2>Библиотека</h2>
@@ -1264,23 +1428,39 @@ function App() {
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Поиск по названию, тегу, эффекту" />
           </div>
           <div className="tabs">
-            {categoryOrder.map((kind) => (
+            {categoryOrder.filter((kind) => {
+              if (heroSection !== "builder") return true;
+              if (activeStep === "archetypes") return kind === "archetype";
+              if (activeStep === "stances") return kind === "form" || kind === "style";
+              if (activeStep === "styles") return kind === "style";
+              if (activeStep === "forms") return kind === "form";
+              if (activeStep === "stat") return kind === "stat";
+              if (activeStep === "skills") return kind === "skill";
+              return true;
+            }).map((kind) => (
               <button key={kind} className={kind === activeKind ? "active" : ""} onClick={() => setActiveKind(kind)}>
                 {kindLabels[kind]}
               </button>
             ))}
           </div>
           <div className="libraryList">
+            {activeKind === "style" && build.creationPath !== "vortex" && chosenArchetypes.length === 0 && <p>Сначала выберите архетипы на предыдущем шаге: от них зависят доступные стили.</p>}
             {visibleItems.map((item) => (
-              <button key={item.id} className={`libraryCard ${isItemSelected(item) ? "selected" : ""}`} onClick={() => addItemToBuild(item)}>
+              <article key={item.id} className={`libraryEntry ${isItemSelected(item) ? "selected" : ""}`}>
                 <span className="colorBar" style={{ background: item.color }} />
-                <span className="cardTitle">{item.nameRu}</span>
-                <span className="cardMeta">
-                  {libraryMeta(item)}
-                </span>
-                {(item.roles?.length || item.purpleDice) && <ItemBadges item={item} compact />}
-                <span className="cardSummary">{item.rules.summary}</span>
-              </button>
+                <div className="libraryEntryText">
+                  <strong className="cardTitle">{item.nameRu}</strong>
+                  <span className="cardMeta">{libraryMeta(item)}</span>
+                  {(item.roles?.length || item.purpleDice) && <ItemBadges item={item} compact />}
+                  <span className="cardSummary">{item.rules.summary}</span>
+                </div>
+                <div className="libraryEntryActions">
+                  <button type="button" onClick={() => { setInspectedItemId(item.id); setShowItemDetails(true); }} aria-label={`Подробнее: ${item.nameRu}`}>Подробнее</button>
+                  <button type="button" onClick={() => addItemToBuild(item)} aria-label={`Выбрать: ${item.nameRu}`}>
+                    {isItemSelected(item) ? (item.kind === "archetype" || item.kind === "skill" ? "Убрать" : "Выбрано") : "Выбрать"}
+                  </button>
+                </div>
+              </article>
             ))}
           </div>
         </aside>
@@ -1323,15 +1503,15 @@ function App() {
           </div>
 
           <div className="stepRail">
-            {stepOrder.map((step, index) => (
-              <button key={step.id} className={activeStep === step.id ? "active" : ""} onClick={() => setActiveStep(step.id)}>
+            {currentSteps.map((step, index) => (
+              <button key={step.id} className={activeStep === step.id ? "active" : ""} onClick={() => goToBuilderStep(step.id)}>
                 <span>{index + 1}</span>
                 {step.label}
               </button>
             ))}
           </div>
 
-          <section className="stepCard" data-active={activeStep === "path"}>
+          <section className="stepCard" data-active={activeStep === "path"} hidden={activeStep !== "path"}>
             <StepHeader number="1" title="Выберите подход" detail="Героя можно собрать тремя способами: Адепт, Химера или Вихрь." />
             <div className="pathGrid">
               {(["adept", "chimera", "vortex"] as CreationPath[]).map((path) => (
@@ -1344,22 +1524,40 @@ function App() {
             </div>
           </section>
 
-          <section className="stepCard" data-active={activeStep === "archetypes"}>
+          <section className="stepCard" data-active={activeStep === "archetypes"} hidden={activeStep !== "archetypes"}>
             <StepHeader
-              number="2"
-              title="Архетипы и способности"
-              detail={`${creationPathLabels[build.creationPath]} выбирает ${creationPathLimit(build.creationPath)} архетип(а/ов).`}
-              action={<button onClick={() => setActiveKind("archetype")}>Открыть архетипы</button>}
+              number={build.creationPath === "vortex" ? "3" : "2"}
+              title={build.creationPath === "vortex" ? "Способности Вихря" : "Архетипы и способности"}
+              detail={build.creationPath === "vortex" ? "Способности определяются архетипами выбранных стилей. Каждый ход выбирайте одну из них, не повторяя её два хода подряд." : `${creationPathLabels[build.creationPath]} выбирает ${creationPathLimit(build.creationPath)} архетип(а/ов).`}
+              action={build.creationPath === "vortex" ? undefined : <button onClick={() => setActiveKind("archetype")}>Открыть архетипы</button>}
             />
             <div className="selectedGrid">
               {chosenArchetypes.map((item) => (
                 <AbilityBlock key={item.id} item={item} path={build.creationPath} />
               ))}
-              {chosenArchetypes.length === 0 && <EmptyHint text="Выберите архетип в библиотеке слева." />}
+              {chosenArchetypes.length === 0 && <EmptyHint text={build.creationPath === "vortex" ? "Вернитесь к предыдущему шагу и выберите стили: их архетипы определят способности." : "Выберите архетип в библиотеке слева."} />}
             </div>
           </section>
 
-          <section className="stepCard" data-active={activeStep === "stances"}>
+          {build.creationPath === "vortex" && (["styles", "forms"] as const).map((part) => (
+            <section key={part} className="stepCard" hidden={activeStep !== part}>
+              <StepHeader number={part === "styles" ? "2" : "4"} title={part === "styles" ? "Выберите три стиля" : "Выберите три формы"}
+                detail={part === "styles" ? "Выберите по одному стилю из трёх разных архетипов. Их способности Вихря появятся на следующем шаге." : "Выберите три разные формы. В бою вы сможете сочетать их со стилями заново каждый ход."} />
+              <p className="activeChoiceHint">Сейчас выбираете {part === "styles" ? "стиль" : "форму"} № {Math.max(0, build.stances.findIndex((slot) => slot.id === activeStanceId)) + 1}. Чтобы изменить другой выбор, нажмите на него.</p>
+              <div className="stanceStack">
+                {build.stances.map((slot, index) => (
+                  <div key={slot.id} className={`vortexChoice ${activeStanceId === slot.id ? "selected" : ""}`}>
+                    <span>{index + 1}</span>
+                    <BuildSlot label={part === "styles" ? "Стиль" : "Форма"} item={itemById(data, part === "styles" ? slot.styleId : slot.formId)}
+                      empty={part === "styles" ? "Выберите стиль в библиотеке" : "Выберите форму в библиотеке"}
+                      onClick={() => { setActiveStanceId(slot.id); setActiveKind(part === "styles" ? "style" : "form"); }} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+
+          <section className="stepCard" data-active={activeStep === "stances"} hidden={activeStep !== "stances"}>
             <StepHeader
               number="3"
               title={build.creationPath === "vortex" ? "Три набора Вихря" : "Три стойки"}
@@ -1369,6 +1567,7 @@ function App() {
                   : "Каждая стойка состоит из одной формы и одного стиля; формы и стили не повторяются."
               }
             />
+            <p className="activeChoiceHint">Сейчас редактируется стойка № {Math.max(0, build.stances.findIndex((stance) => stance.id === activeStanceId)) + 1}. Нажмите на другую стойку, чтобы изменить её.</p>
             <div className="stanceStack">
               {build.stances.map((stance, index) => {
                 const form = itemById(data, stance.formId);
@@ -1410,8 +1609,8 @@ function App() {
             </div>
           </section>
 
-          <section className="stepCard" data-active={activeStep === "stat"}>
-            <StepHeader number="4" title="Стать" detail="Стать выбирается отдельно и даёт постоянный бонус вне зависимости от стойки." action={<button onClick={() => setActiveKind("stat")}>Открыть стати</button>} />
+          <section className="stepCard" data-active={activeStep === "stat"} hidden={activeStep !== "stat"}>
+            <StepHeader number={build.creationPath === "vortex" ? "5" : "4"} title="Стать" detail="Стать выбирается отдельно и даёт постоянный бонус вне зависимости от стойки." action={<button onClick={() => setActiveKind("stat")}>Открыть стати</button>} />
             <BuildSlot
               label="Выбранная стать"
               item={itemById(data, build.statId)}
@@ -1423,8 +1622,20 @@ function App() {
             />
           </section>
 
-          <section className="stepCard" data-active={activeStep === "skills"}>
-            <StepHeader number="5" title="Навыки" detail="Три навыка идут от форм; один из них можно заменить. Четвёртый — свой двусловный навык." action={<button onClick={() => setActiveKind("skill")}>Открыть навыки</button>} />
+          <section className="stepCard" data-active={activeStep === "skills"} hidden={activeStep !== "skills"}>
+            <StepHeader number={build.creationPath === "vortex" ? "6" : "5"} title="Навыки" detail="Три навыка идут от форм; один из них можно заменить. Четвёртый — свой двусловный навык." action={<button onClick={() => setActiveKind("skill")}>Открыть навыки</button>} />
+            {pendingSkillId && (
+              <div className="skillReplacement" role="group" aria-label="Выберите навык для замены">
+                <strong>Какой навык заменить на «{itemById(data, pendingSkillId)?.nameRu}»?</strong>
+                <p>Выберите один из текущих навыков, который хотите убрать.</p>
+                {selectedSkills.map((item) => {
+                  const candidate = build.skillIds.map((id) => id === item.id ? pendingSkillId : id);
+                  const isAllowed = candidate.filter((id) => !standardSkillIds.includes(id)).length <= 1;
+                  return <button key={item.id} type="button" disabled={!isAllowed} title={isAllowed ? undefined : "Можно заменить только один навык формы"} onClick={() => replaceSkill(item.id)}>{item.nameRu}</button>;
+                })}
+                <button type="button" onClick={() => setPendingSkillId(undefined)}>Отмена</button>
+              </div>
+            )}
             <div className="skillsGrid">
               <div className="skillBox">
                 <span>Навыки от выбранных форм</span>
@@ -1442,7 +1653,23 @@ function App() {
             </div>
           </section>
 
-          <textarea value={build.notes} onChange={(event) => patchBuild({ notes: event.target.value })} placeholder="Заметки к персонажу" />
+          <section className="stepCard" hidden={activeStep !== "export"}>
+            <StepHeader number={build.creationPath === "vortex" ? "7" : "6"} title="Проверка персонажа" detail="Проверьте сборку и выберите формат экспорта." />
+            <div className="validationBox">
+              {issues.map((issue) => (
+                <div key={`${issue.title}-${issue.detail}`} className={`issue ${issue.level}`}>
+                  {issue.level === "info" ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
+                  <div><strong>{issue.title}</strong><span>{issue.detail}</span></div>
+                </div>
+              ))}
+            </div>
+            <textarea value={build.notes} onChange={(event) => patchBuild({ notes: event.target.value })} placeholder="Заметки к персонажу" />
+            <ExportPanel onExport={(kind) => runExport(kind, data, build)} />
+          </section>
+          <nav className="builderStepNavigation" aria-label="Шаги создания персонажа">
+            <button type="button" disabled={currentSteps.findIndex((step) => step.id === activeStep) <= 0} onClick={() => { const index = currentSteps.findIndex((step) => step.id === activeStep); if (index > 0) goToBuilderStep(currentSteps[index - 1].id); }}>Назад</button>
+            <button type="button" disabled={currentSteps.findIndex((step) => step.id === activeStep) < 0 || activeStep === currentSteps[currentSteps.length - 1].id} onClick={() => { const index = currentSteps.findIndex((step) => step.id === activeStep); if (index >= 0 && index < currentSteps.length - 1) goToBuilderStep(currentSteps[index + 1].id); }}>Далее</button>
+          </nav>
           </>
           ) : heroSection === "saved" ? (
             <SavedHeroesWorkspace
@@ -1580,13 +1807,15 @@ function App() {
                 <p>{archetypeAbility(item, build.creationPath) || "Способность не найдена в данных."}</p>
               </div>
             ))}
+            {build.creationPath === "vortex" && <p>Формы и стили не закреплены друг за другом: сочетайте их заново каждый ход.</p>}
             {build.stances.map((stance, index) => (
               <div className="sheetStance" key={stance.id}>
                 <span>{index + 1}</span>
                 <div>
-                  <strong>{stance.name}</strong>
+                  <strong>{build.creationPath === "vortex" ? `Выбор ${index + 1}` : stance.name}</strong>
                   <p>
-                    {itemById(data, stance.formId)?.nameRu ?? "Форма"} + {itemById(data, stance.styleId)?.nameRu ?? "Стиль"}
+                    {build.creationPath === "vortex" ? "Доступные форма и стиль: " : ""}
+                    {itemById(data, stance.formId)?.nameRu ?? "Форма"}{build.creationPath === "vortex" ? " / " : " + "}{itemById(data, stance.styleId)?.nameRu ?? "Стиль"}
                     {itemById(data, stance.formId)?.actionDice ? ` · ${itemById(data, stance.formId)?.actionDice}` : ""}
                   </p>
                 </div>
@@ -1594,8 +1823,13 @@ function App() {
             ))}
           </div>
 
-          <RulesPanel item={inspectedItem} currentPath={build.creationPath} />
+          <details className="previewDisclosure" open={showItemDetails} onToggle={(event) => setShowItemDetails(event.currentTarget.open)}>
+            <summary>Описание выбранного элемента</summary>
+            <RulesPanel item={inspectedItem} currentPath={build.creationPath} />
+          </details>
 
+          <details className="previewDisclosure">
+            <summary>Проверка и экспорт</summary>
           <div className="validationBox">
             <h2>Проверка</h2>
             {issues.map((issue) => (
@@ -1610,6 +1844,7 @@ function App() {
           </div>
 
           <ExportPanel onExport={(kind) => runExport(kind, data, build)} />
+          </details>
         </aside>
         ) : activeMode === "reference" ? (
           <aside className="previewPanel referenceSide">

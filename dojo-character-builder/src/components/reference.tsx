@@ -6,9 +6,9 @@ import { CollapsibleBlock, categoryOrder } from "./shared";
 
 const quickTurnSteps = [
   { step: "1", title: "Выберите стойку" },
-  { step: "2", title: "Бросьте кости" },
+  { step: "2", title: "Обычно бросьте кости" },
   { step: "3", title: "Тратьте пул" },
-  { step: "4", title: "Сбросьте скорость" },
+  { step: "4", title: "Завершите ход" },
 ];
 
 // Полный текст базовых действий из книги (глава 2). Раньше был укорочен и путал —
@@ -21,8 +21,8 @@ const basicActions = [
     effect:
       "Выберите одного врага в пределах вашей дальности. Нанесите ему 1 урон. 3+: вместо этого нанесите 2 урона. 5+: вместо этого нанесите 3 урона и оттолкните цель на 1 клетку. 7+: вместо этого нанесите 4 урона и оттолкните цель ещё на 1 клетку. 9+: вместо этого нанесите 5 урона и оттолкните цель ещё на 1 клетку.",
   },
-  { cost: "X", name: "Бросок", effect: "Выберите соседнего врага или союзника. Оттолкните его на расстояние до X клеток." },
-  { cost: "X", name: "Захват", effect: "Выберите врага или союзника в пределах дальности. Подтяните его на расстояние до X клеток." },
+  { cost: "1+ / 3+ / 5+ / 7+ / 9+", name: "Бросок", effect: "Оттолкните соседнего врага на 1 клетку. 3+: вместо этого оттолкните его на 2 клетки. 5+: вместо этого оттолкните его на 3 клетки и нанесите ему 1 урон. 7+: вместо этого оттолкните его на 4 клетки и нанесите ему 2 урона. 9+: вместо этого оттолкните его на 5 клеток и нанесите ему 3 урона." },
+  { cost: "X", name: "Захват", effect: "Выберите кого-нибудь в пределах дальности 1–X. Подтяните его на расстояние до 3 клеток." },
   {
     cost: "1+ / 4+ / 8+",
     name: "Расчистить путь",
@@ -31,11 +31,11 @@ const basicActions = [
   },
   { cost: "1+", name: "Вызов!", effect: "Бросьте вызов врагу в пределах дальности 1–4." },
   {
-    cost: "2+ / 4+ / 7+",
+    cost: "1+ / 4+ / 7+",
     name: "Развей!",
-    effect: "Уберите 1 жетон с кого-то в пределах дальности. 4+: уберите с него ещё 1 жетон. 7+: уберите с него ещё 1 жетон.",
+    effect: "Уберите 1 нередкий жетон с кого-нибудь в пределах дальности. 4+: уберите с него до 2 дополнительных нередких жетонов. 7+: уберите с него ещё до 2 дополнительных нередких жетонов.",
   },
-  { cost: "4+", name: "Все сюда!", effect: "Бросьте вызов любому числу врагов, которых видите." },
+  { cost: "4+", name: "Все сюда!", effect: "Бросьте вызов любому числу врагов в пределах дальности 1–3." },
   {
     cost: "5+",
     name: "Выручить",
@@ -45,12 +45,13 @@ const basicActions = [
 ];
 
 const tokenReference = [
-  { name: "Железо", effect: "При вражеском действии по вам: -1 урон и -1 перемещение за жетон." },
-  { name: "Сила", effect: "При попадании: +1 урон или +1 толчок. Максимум 1 жетон за попадание." },
-  { name: "Скорость", effect: "Тратьте на свободное перемещение; в конце своего хода вся скорость сбрасывается." },
-  { name: "Горение", effect: "В конце хода получите урон по числу жетонов, затем сбросьте 1 жетон." },
-  { name: "Вызов", effect: "Цель действий обязана включать того, кто бросил вызов. Можно держать только 1." },
-  { name: "Слабость", effect: "Когда наносите урон, уменьшите его на 2, минимум до 0, затем сбросьте 1 жетон." },
+  { name: "Железо", effect: "Когда вы получаете урон или подвергаетесь принудительному перемещению, вы можете потратить железные жетоны: каждый потраченный жетон уменьшает урон и принудительное перемещение на 1. Обычно на одно попадание можно потратить не более 2 железных жетонов." },
+  { name: "Сила", effect: "Когда вы наносите урон попаданием, вы можете потратить 1 жетон силы, чтобы увеличить этот урон на 1. Когда вы отталкиваете или подтягиваете кого-то, вы можете потратить 1 жетон силы, чтобы увеличить это принудительное перемещение на 1 клетку. Если тем же самым попаданием вы и наносите урон, и отталкиваете или подтягиваете цель, то потраченный жетон силы увеличивает оба эффекта на 1. Обычно на одно попадание можно потратить не более 1 жетона силы." },
+  { name: "Скорость", effect: "В конце каждого хода все сбрасывают все свои жетоны скорости, если способность не говорит иначе. Скорость, полученную от способностей в фазе конца хода, можно потратить немедленно до дальнейшего разрешения этой фазы." },
+  { name: "Горение", effect: "В конце вашего хода, если у вас есть хотя бы один жетон горения, вы получаете урон, равный числу жетонов горения, которые у вас есть. Затем сбросьте половину своих жетонов горения с округлением вверх. Этот урон нельзя уменьшить железными жетонами. Он сначала снимается с HP щита, а затем с обычных HP." },
+  { name: "Вызов", effect: "Одновременно у вас может быть только один такой жетон. Пока на вас лежит чей-то вызов, все ваши действия, наносящие урон, должны включать бросившего вызов в число целей. Вызов не влияет на действия без компонента, наносящего урон, и на действия, которые вообще не выбирают целью врагов. В конце вашего хода, если в этот ход вы попытались нанести урон бросившему вам вызов, сбросьте его жетон вызова, даже если урон был снижен до нуля. Если бросивший вызов покидает игру или его HP падают до нуля, все, кто держит его жетон вызова, немедленно его сбрасывают." },
+  { name: "Слабость", effect: "При расчёте наносимого вами урона, если у вас есть хотя бы один жетон слабости, уменьшите этот урон на 2; промежуточный результат может быть отрицательным. Затем сбросьте 1 жетон слабости." },
+  { name: "Усталость", effect: "Усталость и скорость мгновенно уничтожают друг друга один к одному, и держать оба типа одновременно нельзя. Каждый раз, когда вы пытаетесь переместиться или телепортироваться на любое число клеток, сбросьте 1 жетон усталости и уменьшите число клеток на 2 (минимум 1). Если действие телепортирует вас в конкретную клетку, вы всё равно попадаете туда и всё равно сбрасываете 1 жетон усталости. Толчки и притяги действуют на вас нормально и не заставляют сбрасывать усталость. В конце своего хода, если вы не сдвинулись с клетки, в которой начали ход, можете сбросить до 3 жетонов усталости." },
 ];
 
 function splitSentences(text: string | undefined) {
@@ -101,6 +102,8 @@ export function QuickReferencePanel() {
         ))}
       </div>
 
+      <details className="referenceDisclosure">
+        <summary>Открыть памятку <span>Действия, движение и жетоны</span></summary>
       <div className="quickReferenceGrid">
         <article className="basicActionsTable">
           <h3>Базовые действия</h3>
@@ -118,8 +121,8 @@ export function QuickReferencePanel() {
         <article className="quickRulesStack">
           <section>
             <h3>Свободное перемещение</h3>
-            <p><strong>Прямо:</strong> -1 скорость · <strong>диагональ:</strong> -2 скорости · <strong>в завалы:</strong> +1 скорость.</p>
-            <p>Двигайтесь, пока есть скорость. В чужой ход свободное перемещение обычно возможно только в начале/конце хода врага или за пределами Арены.</p>
+            <p>На гексагональной сетке шаг в любом направлении стоит 1 жетон скорости. На квадратной сетке шаг по прямой стоит 1 жетон скорости, а по диагонали — 2. Выход из ямы стоит на 1 жетон скорости больше, если вы не переходите в другую яму. Вход в завал даёт 1 жетон усталости.</p>
+            <p>Чтобы свободно перемещаться, персонажу нужен хотя бы один жетон скорости. Активный персонаж может двигаться перед каждым своим действием; остальные персонажи — в ранней фазе движения. В поздней фазе движения могут двигаться все. Жетоны сбрасываются после шага, так что даже если у вас всего 1 жетон скорости, вы всё равно можете начать шаг по диагонали. Свободным перемещением нельзя выйти за пределы Арены.</p>
           </section>
           <section>
             <h3>Жетоны</h3>
@@ -134,6 +137,7 @@ export function QuickReferencePanel() {
           </section>
         </article>
       </div>
+      </details>
     </section>
   );
 }
@@ -141,7 +145,6 @@ export function QuickReferencePanel() {
 export function ReferenceDashboard({
   data,
   activeSectionId,
-  setActiveKind,
   setActiveReferenceSectionId,
 }: {
   data: BuilderData;
@@ -149,6 +152,7 @@ export function ReferenceDashboard({
   setActiveKind: (kind: LibraryKind) => void;
   setActiveReferenceSectionId: (id: string) => void;
 }) {
+  const [selectedKind, setSelectedKind] = useState<LibraryKind | null>(null);
   const cards = categoryOrder.map((kind) => ({
     kind,
     label: kindLabels[kind],
@@ -160,18 +164,40 @@ export function ReferenceDashboard({
       <div className="referenceHeader">
         <div>
           <h2>Справочник</h2>
-          <p>{data.items.length} элементов · формы синхронизированы с патчем</p>
+          <p>{data.items.length} элементов · полная сверка записей с книгой продолжается; отдельные правила могут быть устаревшими</p>
         </div>
       </div>
-      <div className="referenceCards">
+      <div className="referenceCards" aria-label="Категории библиотеки">
         {cards.map((card) => (
-          <button key={card.kind} onClick={() => setActiveKind(card.kind)}>
+          <button key={card.kind} className={selectedKind === card.kind ? "active" : ""} aria-pressed={selectedKind === card.kind} onClick={() => setSelectedKind(selectedKind === card.kind ? null : card.kind)}>
             <strong>{card.count}</strong>
             <span>{card.label}</span>
           </button>
         ))}
       </div>
-      <CollapsibleBlock className="referenceBlock" title="Разделы книги">
+      {selectedKind && (
+        <section className="referenceEntries" aria-label={kindLabels[selectedKind]}>
+          <h3>{kindLabels[selectedKind]}</h3>
+          {itemsByKind(data, selectedKind).map((item) => (
+            <CollapsibleBlock key={item.id} className="referenceEntry" title={item.nameRu} meta={item.nameEn} defaultOpen={false}>
+              {item.aliases?.length ? <p><strong>Другие названия:</strong> {item.aliases.join(", ")}</p> : null}
+              {item.range && <p><strong>Дальность:</strong> {item.range}</p>}
+              {item.complexity && <p><strong>Сложность:</strong> {item.complexity}</p>}
+              {item.roles?.length ? <p><strong>Роли:</strong> {item.roles.join(", ")}</p> : null}
+              {item.actionDice && <p><strong>Кости действий:</strong> {item.actionDice}</p>}
+              {item.purpleDice && <p><strong>Фиолетовые кости:</strong> {item.purpleDice}</p>}
+              {item.rules.summary && <p>{item.rules.summary}</p>}
+              {item.rules.ability && <p><strong>Способность:</strong> {item.rules.ability}</p>}
+              {Object.entries(item.abilities ?? {}).map(([name, value]) => <p key={name}><strong>{name}:</strong> {value}</p>)}
+              {item.skill && <p><strong>{item.skill.name}:</strong> {item.skill.summary}</p>}
+              {item.rules.actions?.map((action, index) => <p key={index}><strong>{action.cost}: {action.name}</strong> {action.effect}</p>)}
+              {item.rules.notes?.map((note, index) => <p key={index}>{note}</p>)}
+              {item.rules.tags?.length ? <p>{item.rules.tags.join(" · ")}</p> : null}
+            </CollapsibleBlock>
+          ))}
+        </section>
+      )}
+      <CollapsibleBlock className="referenceBlock" title="Разделы книги" meta={`${referenceSections.length} разделов`}>
         <div className="referenceSectionButtons">
           {referenceSections.map((section) => (
             <button
@@ -223,9 +249,12 @@ export function ReferenceReader({ section }: { section?: ReferenceSection }) {
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Поиск по записям раздела" />
       </div>
       {section.body.length > 0 && (
+        <details className="referenceDisclosure referenceIntro">
+          <summary>Введение и общие правила <span>{section.body.length} фрагментов</span></summary>
         <div className="referenceBody">
           {section.body.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
         </div>
+        </details>
       )}
       {section.table && <ReferenceTableView section={section} />}
       {isGlossary ? (

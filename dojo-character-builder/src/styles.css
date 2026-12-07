@@ -19,9 +19,9 @@
 }
 
 :root[data-theme="dark"] {
-  --paper: #0e1218; --surface: #161f28; --surface-2: #1c2732; --surface-3: #232f3a;
-  --ink: #eaf1f2; --ink-2: #dbe6e8; --muted: #9fb0b8; --muted-2: #8496a0;
-  --line: #2a3742; --line-soft: #222f39;
+  --paper: #12171d; --surface: #1b232b; --surface-2: #232d36; --surface-3: #2c3943;
+  --ink: #f0f4f4; --ink-2: #e3ebec; --muted: #b0bec3; --muted-2: #a0afb5;
+  --line: #41515a; --line-soft: #303e47;
   --brand: #e0685c; --accent: #3fae74; --accent-deep: #2f8f5c;
   --c-archetype: #b98fd6; --c-form: #7fa8db; --c-style: #e0685c; --c-stat: #e0a848; --c-skill: #5fb782;
   --tint-purple: #221a31; --tint-purple-border: #493a70; --tint-purple-text: #cbb4ee;
@@ -2494,6 +2494,36 @@ button:disabled {
   gap: 8px;
 }
 
+/* Справочник: сначала выбор темы, затем подробности по запросу. */
+.referenceDashboard .referenceCards button {
+  border-left: 4px solid var(--c-archetype);
+}
+.referenceDashboard .referenceCards button:nth-child(2) { border-left-color: var(--c-form); }
+.referenceDashboard .referenceCards button:nth-child(3) { border-left-color: var(--c-style); }
+.referenceDashboard .referenceCards button:nth-child(4) { border-left-color: var(--c-stat); }
+.referenceDashboard .referenceCards button:nth-child(5) { border-left-color: var(--c-skill); }
+.referenceDisclosure {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  min-width: 0;
+}
+.referenceDisclosure > summary {
+  cursor: pointer;
+  padding: 12px 14px;
+  color: var(--ink);
+  font-weight: 800;
+}
+.referenceDisclosure > summary span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 8px;
+}
+.referenceDisclosure > .quickReferenceGrid,
+.referenceDisclosure > .referenceBody { margin: 0 12px 12px; }
+.referenceDisclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
 .referenceCards button {
   border: 1px solid var(--line);
   background: var(--surface-2);
@@ -4368,3 +4398,72 @@ button:disabled, button:disabled * { cursor: default; }
 }
 .portraitUpload:hover { opacity: 1; }
 .portraitUpload input { display: none; }
+
+
+/* В конструкторе показываем один шаг, сохраняя доступ ко всем разделам. */
+.builderPanel .stepCard[hidden] { display: none; }
+.builderStepNavigation { display: flex; justify-content: space-between; gap: 12px; }
+.builderStepNavigation button { min-width: 120px; min-height: 42px; padding: 8px 18px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-weight: 800; border-radius: 6px; }
+.builderStepNavigation button:last-child:not(:disabled) { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
+.builderStepNavigation button:disabled { opacity: .5; cursor: default; }
+
+/* Внутренние экраны: крупные области и цветовые полосы вместо вложенных рамок. */
+.heroesLayout .libraryPanel, .heroesLayout .builderPanel, .heroesLayout .previewPanel,
+.referenceLayout .referenceDashboard, .referenceLayout .referenceReader,
+.referenceLayout .quickReferencePanel, .referenceLayout .referenceSide {
+  border: 0; border-radius: 0; box-shadow: none; clip-path: none;
+}
+.heroesLayout .libraryPanel, .heroesLayout .previewPanel { background: var(--surface-2); }
+.heroesLayout .panelHeader { border-bottom: 3px solid var(--c-archetype); margin-bottom: 12px; }
+.heroesLayout .libraryCard {
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  background: transparent; margin: 0; box-shadow: none; transform: none;
+}
+.heroesLayout .libraryCard:hover { background: var(--surface-3); box-shadow: none; transform: none; }
+.heroesLayout .libraryCard.selected { background: var(--tint-purple); box-shadow: none; }
+.heroesLayout .tabs { gap: 2px; }
+.heroesLayout .tabs button { border: 0; border-radius: 0; background: transparent; border-bottom: 3px solid var(--line); }
+.heroesLayout .tabs button.active { background: var(--c-archetype); border-bottom-color: var(--c-archetype); color: #fff; }
+.heroesLayout .stepRail { gap: 2px; }
+.heroesLayout .stepRail button { border: 0; border-radius: 0; border-bottom: 3px solid var(--line); background: transparent; }
+.heroesLayout .stepRail button.active { background: var(--c-archetype); border-bottom-color: var(--c-archetype); color: #fff; }
+.heroesLayout .stepCard, .heroesLayout .stepCard[data-active="true"] { border: 0; border-radius: 0; box-shadow: none; padding: 16px 0; }
+.heroesLayout .stepHeader > span, .heroesLayout .stanceIndex { border-radius: 0; background: var(--c-archetype); }
+.heroesLayout .pathGrid button { border: 0; border-left: 4px solid var(--line); border-radius: 0; box-shadow: none; }
+.heroesLayout .pathGrid button.selected { border-left-color: var(--c-archetype); background: var(--tint-purple); box-shadow: none; }
+.heroesLayout .abilityBlock, .heroesLayout .emptyHint { border-radius: 0; border-width: 0 0 0 4px; }
+.heroesLayout .stanceCard { border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+.heroesLayout .stanceCard.selected { border-top: 3px solid var(--c-style); background: var(--surface-2); box-shadow: none; }
+.heroesLayout .buildSlot, .heroesLayout .miniAction { border-radius: 0; border-width: 0 0 0 4px; box-shadow: none; }
+.heroesLayout .sheetPreview, .heroesLayout .rulesPanel, .heroesLayout .validationBox, .heroesLayout .exportPanel { border: 0; border-radius: 0; box-shadow: none; }
+.heroesLayout .previewDisclosure { border: 0; border-top: 1px solid var(--line); padding: 12px 0; }
+.heroesLayout .previewDisclosure > summary { cursor: pointer; color: var(--ink); font-weight: 800; }
+.heroesLayout .previewDisclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.heroesLayout .builderStepNavigation button { border-radius: 0; }
+.referenceLayout .referenceCards button, .referenceLayout .referenceSectionButtons button,
+.referenceLayout .referenceEntry, .referenceLayout .referenceDisclosure { border-radius: 0; box-shadow: none; }
+.referenceLayout .referenceSectionButtons button { border-width: 0 0 1px; background: transparent; }
+.referenceLayout .referenceSectionButtons button.active { border-left: 4px solid var(--c-form); background: var(--tint-blue); box-shadow: none; }
+.referenceLayout .referenceEntry { border-width: 0 0 1px; background: transparent; }
+
+.workspace.heroesLayout.builderFocused { grid-template-columns: minmax(0, 1fr) 392px; }
+.vortexChoice { display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: stretch; gap: 10px; }
+.vortexChoice > span { display: grid; place-items: center; background: var(--surface-3); font-weight: 900; }
+.vortexChoice.selected > span { background: var(--c-archetype); color: #fff; }
+@media (max-width: 1000px) { .workspace.heroesLayout.builderFocused { grid-template-columns: minmax(0, 1fr); } }
+
+.heroesLayout .libraryEntry { position: relative; border-bottom: 1px solid var(--line); padding: 12px 8px 12px 16px; }
+.heroesLayout .libraryEntry.selected { background: var(--tint-purple); }
+.libraryEntryText { display: grid; gap: 5px; }
+.libraryEntryActions { display: flex; gap: 8px; margin-top: 9px; }
+.libraryEntryActions button { border: 0; border-radius: 0; padding: 6px 9px; background: var(--surface-3); color: var(--ink); font-size: 12px; font-weight: 800; }
+.libraryEntryActions button:last-child { background: var(--c-archetype); color: white; }
+:root[data-theme="dark"] .heroesLayout .stepRail button.active,
+:root[data-theme="dark"] .heroesLayout .tabs button.active,
+:root[data-theme="dark"] .libraryEntryActions button:last-child { color: #14141b; }
+
+.libraryEntry .cardSummary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+
+.skillReplacement { padding: 14px; background: var(--tint-amber); border-left: 4px solid var(--c-stat); margin-bottom: 12px; }
+.skillReplacement p { color: var(--ink-2); }
+.skillReplacement button { border: 0; border-radius: 0; background: var(--surface-3); color: var(--ink); padding: 9px 12px; margin: 0 8px 8px 0; font-weight: 700; }

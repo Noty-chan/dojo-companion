@@ -245,19 +245,17 @@ export const seedData: BuilderData = {
 
 export const emptyBuild = (): CharacterBuild => ({
   schemaVersion: 2,
-  characterName: "Патти",
+  characterName: "",
   playerName: "",
   creationPath: "adept",
-  archetypeId: "archetype-teacher",
-  archetypeIds: ["archetype-teacher"],
-  statId: "stat-agile",
-  skillIds: ["skill-несдвигаемый", "skill-профессионал", "skill-неудержимый"],
-  customSkill: "Чудаковатый картёжник",
+  archetypeIds: [],
+  skillIds: [],
+  customSkill: "",
   stances: [
-    { id: "stance-1", name: "Тренировочная Гора", formId: "form-iron", styleId: "style-training" },
-    { id: "stance-2", name: "Контроль Стратега", formId: "form-control", styleId: "style-mastermind" },
-    { id: "stance-3", name: "Мощь Старого Мастера", formId: "form-power", styleId: "style-elder" },
+    { id: "stance-1", name: "Стойка 1" },
+    { id: "stance-2", name: "Стойка 2" },
+    { id: "stance-3", name: "Стойка 3" },
   ],
-  notes: "Черновой персонаж для проверки билдера и экспортов.",
+  notes: "",
   updatedAt: new Date().toISOString(),
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BuilderData, CharacterBuild, LibraryItem } from "../types";
-import { normalizeBuild, safeFileName, validateBuild } from "./build";
+import { normalizeBuild, safeFileName, validateBuild, unsupportedBuildReason } from "./build";
 
 function item(partial: Partial<LibraryItem> & Pick<LibraryItem, "id" | "kind" | "nameRu">): LibraryItem {
   return {
@@ -65,6 +65,43 @@ describe("normalizeBuild", () => {
 });
 
 describe("validateBuild", () => {
+  it.each(["adept", "vortex"] as const)("не подтверждает полную проверку Запретного стиля для %s", (creationPath) => {
+    const forbiddenData: BuilderData = { ...data, items: [
+      ...data.items,
+      item({ id: "style-запретный-стиль", kind: "style", nameRu: "Запретный стиль", family: "Наставник" }),
+    ] };
+    const build = { ...validAdeptBuild(), creationPath };
+    build.stances[0].styleId = "style-запретный-стиль";
+    expect(validateBuild(forbiddenData, build)).toContainEqual(expect.objectContaining({
+      level: "error", title: "Запретный стиль пока не поддержан полностью",
+    }));
+  });
+
+  it("требует совпадения всех трёх архетипов Вихря с архетипами его стилей", () => {
+    const vortexData: BuilderData = { ...data, items: [
+      ...data.items,
+      item({ id: "arc-c", kind: "archetype", nameRu: "Демон" }),
+      item({ id: "arc-d", kind: "archetype", nameRu: "Танцующий в бою" }),
+      item({ id: "style-c", kind: "style", nameRu: "Стиль Тени", family: "Демон" }),
+      item({ id: "forbidden", kind: "style", nameRu: "Запретный стиль", family: "Танцующий в бою" }),
+    ] };
+    const build = normalizeBuild(vortexData, {
+      ...validAdeptBuild(), creationPath: "vortex", archetypeIds: ["arc-a", "arc-b", "arc-c"],
+      stances: [
+        { id: "s1", name: "1", formId: "form-1", styleId: "style-a1" },
+        { id: "s2", name: "2", formId: "form-2", styleId: "style-b1" },
+        { id: "s3", name: "3", formId: "form-3", styleId: "style-c" },
+      ],
+    });
+    const hasMismatch = () => validateBuild(vortexData, build).some((issue) => issue.title === "Способности Вихря не совпадают");
+    expect(hasMismatch()).toBe(false);
+    build.archetypeIds = ["arc-a", "arc-b", "arc-d"];
+    expect(hasMismatch()).toBe(true);
+    // Запретный стиль привязывает дополнительную форму, но не отменяет соответствие архетипов.
+    build.stances[2].styleId = "forbidden";
+    expect(hasMismatch()).toBe(false);
+  });
+
   it("пропускает корректного Адепта без ошибок", () => {
     const issues = validateBuild(data, validAdeptBuild());
     expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
@@ -105,5 +142,22 @@ describe("safeFileName", () => {
   it("вычищает запрещённые символы и пробелы", () => {
     expect(safeFileName('Гер*ой: "Тест"?')).toBe("Гер-ой-_-Тест-");
     expect(safeFileName("   ")).toBe("dojo-character");
+  });
+});
+
+
+describe("unsupportedBuildReason", () => {
+  it("accepts normal and legacy first-level builds", () => {
+    expect(unsupportedBuildReason(validAdeptBuild())).toBeUndefined();
+    expect(unsupportedBuildReason({ archetypeId: "arc-a", stances: [] })).toBeUndefined();
+  });
+  it("rejects versions and fields that normalization would lose", () => {
+    expect(unsupportedBuildReason({ schemaVersion: 3 })).toBeTruthy();
+    expect(unsupportedBuildReason({ level: 4 })).toBeTruthy();
+    expect(unsupportedBuildReason({ creationPath: "adept", archetypeIds: ["a", "b"] })).toBeTruthy();
+    expect(unsupportedBuildReason({ stances: [{}, {}, {}, {}] })).toBeTruthy();
+    expect(unsupportedBuildReason({ skillIds: ["a", "b", "c", "d"] })).toBeTruthy();
+    expect(unsupportedBuildReason({ stances: "invalid" })).toBeTruthy();
+    expect(unsupportedBuildReason({ stances: [{ id: "s", name: "s", extraForm: "f" }] })).toBeTruthy();
   });
 });

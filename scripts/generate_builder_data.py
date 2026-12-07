@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime as dt
 import hashlib
 import json
 import re
@@ -391,7 +392,7 @@ def make_skill_items(forms: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "formId": form["id"],
             "color": COLORS["skill"],
             "rules": {
-                "summary": first_sentence(summary),
+                "summary": clean_text(summary),
                 "ability": clean_text(summary),
                 "actions": [],
                 "notes": [],
@@ -700,10 +701,7 @@ def source_hash(paths: list[Path]) -> str:
     for path in paths:
         if path and path.exists():
             digest.update(path.name.encode("utf-8"))
-            # Git может выдавать CRLF на Windows и LF в CI. Хэш описывает содержимое,
-            # поэтому переводы строк не должны делать сборку невоспроизводимой.
-            normalized = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
-            digest.update(normalized.encode("utf-8"))
+            digest.update(path.read_bytes())
     return digest.hexdigest()
 
 
@@ -762,7 +760,8 @@ def main() -> int:
 
     payload = {
         "schemaVersion": 1,
-        "sourceHash": source_hash([args.forms_patched, args.reference, args.ch4, args.ch5, args.full, args.overrides, args.tts_manifest]),
+        "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "sourceHash": source_hash([args.forms_patched, args.reference, args.ch4, args.ch5, args.full, args.overrides, args.tts_manifest, args.enemy_roster]),
         "sourceNotes": [
             "Generated from data/forms_patched.json, data/companion_reference.json, _ru_ch5.txt, and _translation_full.txt.",
             "Manual stable ids, English names, and TTS metadata are applied from dojo-character-builder/data/builder-overrides.json.",
@@ -777,12 +776,8 @@ def main() -> int:
     counts: dict[str, int] = {}
     for item in items:
         counts[item["kind"]] = counts.get(item["kind"], 0) + 1
-    try:
-        report_output = args.out.resolve().relative_to(ROOT.resolve()).as_posix()
-    except ValueError:
-        report_output = args.out.name
     report = {
-        "output": report_output,
+        "output": str(args.out),
         "counts": counts,
         "total": len(items),
         "withTts": sum(1 for item in items if item.get("tts")),
