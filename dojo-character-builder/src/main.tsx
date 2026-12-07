@@ -38,7 +38,6 @@ import { enemyPlainText, resolveEnemyBuild } from "./utils/enemyResolve";
 import { sceneParameterSummary } from "./utils/scene";
 import {
   AbilityBlock,
-  ActionPreview,
   BuildSlot,
   CollapsibleBlock,
   EmptyHint,
@@ -361,6 +360,13 @@ function App() {
   }, [build.stances, activeStanceId]);
   const [inspectedItemId, setInspectedItemId] = useState<string | undefined>();
   const [showItemDetails, setShowItemDetails] = useState(false);
+  const itemDetailsDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = itemDetailsDialog.current;
+    if (!dialog) return;
+    if (showItemDetails && !dialog.open) dialog.showModal();
+    if (!showItemDetails && dialog.open) dialog.close();
+  }, [showItemDetails]);
   const [query, setQuery] = useState("");
   useEffect(() => { setQuery(""); }, [activeStep, activeKind]);
   const [pendingSkillId, setPendingSkillId] = useState<string | undefined>();
@@ -1073,8 +1079,14 @@ function App() {
       const stances = current.stances.map((stance) => (stance.id === stanceId ? { ...stance, ...patch } : stance));
       const previousFormSkills = syncSkillsForStances(current.stances);
       const replacementSkill = current.skillIds.find((id) => !previousFormSkills.includes(id));
-      const nextFormSkills = patch.formId ? syncSkillsForStances(stances) : current.skillIds;
-      if (patch.formId && replacementSkill && !nextFormSkills.includes(replacementSkill)) {
+      const replacedFormSkill = replacementSkill ? previousFormSkills.find((id) => !current.skillIds.includes(id)) : undefined;
+      const formChanged = Object.prototype.hasOwnProperty.call(patch, "formId");
+      const styleChanged = Object.prototype.hasOwnProperty.call(patch, "styleId");
+      const nextFormSkills = formChanged ? syncSkillsForStances(stances) : current.skillIds;
+      const replacedFormRemoved = formChanged && replacedFormSkill && !nextFormSkills.includes(replacedFormSkill);
+      if (formChanged && replacementSkill && !replacedFormRemoved && !nextFormSkills.includes(replacementSkill)) {
+        const replacedIndex = replacedFormSkill ? nextFormSkills.indexOf(replacedFormSkill) : -1;
+        if (replacedIndex >= 0) nextFormSkills.splice(replacedIndex, 1);
         if (nextFormSkills.length < 3) {
           nextFormSkills.push(replacementSkill);
         } else {
@@ -1082,7 +1094,7 @@ function App() {
           nextFormSkills[replacementIndex] = replacementSkill;
         }
       }
-      const vortexArchetypes = current.creationPath === "vortex" && patch.styleId
+      const vortexArchetypes = current.creationPath === "vortex" && styleChanged
         ? [...new Set(stances.map((stance) => itemById(data, stance.styleId)?.family).filter(Boolean))]
             .map((family) => data.items.find((item) => item.kind === "archetype" && item.nameRu === family)?.id)
             .filter((id): id is string => Boolean(id))
@@ -1137,6 +1149,14 @@ function App() {
     }
     if (item.kind === "form") {
       setActiveStep(build.creationPath === "vortex" ? "forms" : "stances");
+      const existing = build.stances.find((stance) => stance.formId === item.id);
+      const target = existing ?? build.stances.find((stance) => stance.id === activeStanceId);
+      const derived = syncSkillsForStances(build.stances);
+      const replacement = build.skillIds.find((id) => !derived.includes(id));
+      const replaced = replacement && derived.find((id) => !build.skillIds.includes(id));
+      if (target?.formId && formSkillForForm(data, target.formId)?.id === replaced && !window.confirm("У этой формы был заменён навык. При изменении формы замена сбросится. Продолжить?")) return;
+      if (existing) { setStanceValue(existing.id, { formId: undefined }); setActiveStanceId(existing.id); setActiveKind("form"); return; }
+      if (replacement && formSkillForForm(data, item.id)?.id === replacement) setImportMessage("Выбранная форма даёт ваш заменённый навык. Прежний навык формы восстановлен; замену можно выбрать заново.");
       setStanceValue(activeStanceId, { formId: item.id });
       const currentSlot = build.stances.find((stance) => stance.id === activeStanceId);
       if (build.creationPath !== "vortex" && !currentSlot?.styleId) setActiveKind("style");
@@ -1149,6 +1169,8 @@ function App() {
     }
     if (item.kind === "style") {
       setActiveStep(build.creationPath === "vortex" ? "styles" : "stances");
+      const existing = build.stances.find((stance) => stance.styleId === item.id);
+      if (existing) { setStanceValue(existing.id, { styleId: undefined }); setActiveStanceId(existing.id); setActiveKind("style"); return; }
       setStanceValue(activeStanceId, { styleId: item.id });
       const currentSlot = build.stances.find((stance) => stance.id === activeStanceId);
       if (build.creationPath !== "vortex" && !currentSlot?.formId) setActiveKind("form");
@@ -1416,7 +1438,7 @@ function App() {
         </div>
       </header>
 
-      <section className={`workspace ${activeMode}Layout ${activeMode === "heroes" && (heroSection !== "builder" || activeStep === "path" || activeStep === "export" || (build.creationPath === "vortex" && activeStep === "archetypes")) ? "builderFocused" : ""}`}>
+      <section className={`workspace ${activeMode}Layout ${activeMode === "heroes" && (heroSection !== "builder" || activeStep === "path" || activeStep === "export" || (build.creationPath === "vortex" && activeStep === "archetypes")) ? "builderFocused" : ""} ${activeMode === "heroes" && heroSection === "builder" && activeStep === "stances" ? "stanceWorkspace" : ""}`}>
         {activeMode === "heroes" && heroSection === "builder" && activeStep !== "path" && activeStep !== "export" && !(build.creationPath === "vortex" && activeStep === "archetypes") && (
         <aside className="libraryPanel">
           <div className="panelHeader">
@@ -1456,8 +1478,8 @@ function App() {
                 </div>
                 <div className="libraryEntryActions">
                   <button type="button" onClick={() => { setInspectedItemId(item.id); setShowItemDetails(true); }} aria-label={`Подробнее: ${item.nameRu}`}>Подробнее</button>
-                  <button type="button" onClick={() => addItemToBuild(item)} aria-label={`Выбрать: ${item.nameRu}`}>
-                    {isItemSelected(item) ? (item.kind === "archetype" || item.kind === "skill" ? "Убрать" : "Выбрано") : "Выбрать"}
+                  <button type="button" onClick={() => addItemToBuild(item)} aria-label={`${isItemSelected(item) && ["archetype", "skill", "form", "style"].includes(item.kind) ? "Убрать" : "Выбрать"}: ${item.nameRu}`}>
+                    {isItemSelected(item) ? (item.kind === "stat" ? "Выбрано" : "Убрать") : "Выбрать"}
                   </button>
                 </div>
               </article>
@@ -1588,6 +1610,7 @@ function App() {
                         item={form}
                         empty="Выберите форму"
                         onClick={() => {
+                          setActiveStanceId(stance.id);
                           if (form) setInspectedItemId(form.id);
                           setActiveKind("form");
                         }}
@@ -1597,12 +1620,12 @@ function App() {
                         item={style}
                         empty="Выберите стиль"
                         onClick={() => {
+                          setActiveStanceId(stance.id);
                           if (style) setInspectedItemId(style.id);
                           setActiveKind("style");
                         }}
                       />
                     </div>
-                    <ActionPreview form={form} style={style} />
                   </article>
                 );
               })}
@@ -1823,11 +1846,6 @@ function App() {
             ))}
           </div>
 
-          <details className="previewDisclosure" open={showItemDetails} onToggle={(event) => setShowItemDetails(event.currentTarget.open)}>
-            <summary>Описание выбранного элемента</summary>
-            <RulesPanel item={inspectedItem} currentPath={build.creationPath} />
-          </details>
-
           <details className="previewDisclosure">
             <summary>Проверка и экспорт</summary>
           <div className="validationBox">
@@ -1871,6 +1889,14 @@ function App() {
           </aside>
         )}
       </section>
+
+      <dialog ref={itemDetailsDialog} className="itemDetailsDialog" aria-label={inspectedItem ? `Описание: ${inspectedItem.nameRu}` : "Описание элемента"} onClose={() => setShowItemDetails(false)}>
+        <div className="itemDetailsToolbar">
+          <span>Описание</span>
+          <button type="button" onClick={() => itemDetailsDialog.current?.close()} autoFocus>Закрыть <span aria-hidden="true">×</span></button>
+        </div>
+        <RulesPanel item={inspectedItem} currentPath={build.creationPath} />
+      </dialog>
 
       {/* Глобальный тост: действия в Мастерской и Справочнике тоже должны давать видимый отклик,
           а не писать в панель, которая отображается только в «Героях» и «Экспорте». */}

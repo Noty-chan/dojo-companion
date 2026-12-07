@@ -4467,3 +4467,24 @@ button:disabled, button:disabled * { cursor: default; }
 .skillReplacement { padding: 14px; background: var(--tint-amber); border-left: 4px solid var(--c-stat); margin-bottom: 12px; }
 .skillReplacement p { color: var(--ink-2); }
 .skillReplacement button { border: 0; border-radius: 0; background: var(--surface-3); color: var(--ink); padding: 9px 12px; margin: 0 8px 8px 0; font-weight: 700; }
+
+/* Описание открывается поверх рабочего пространства, рядом с текущим действием. */
+.itemDetailsDialog { width: min(760px, calc(100vw - 32px)); max-width: none; max-height: min(85vh, 900px); padding: 0; border: 0; border-top: 5px solid var(--c-archetype); border-radius: 0; background: var(--surface-2); color: var(--ink); box-shadow: 0 16px 70px #0008; overflow-y: auto; }
+.itemDetailsDialog::backdrop { background: #080b10b8; }
+.itemDetailsToolbar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-weight: 800; }
+.itemDetailsToolbar button { border: 0; border-radius: 0; padding: 9px 12px; background: var(--surface-3); color: var(--ink); font-weight: 800; cursor: pointer; }
+.itemDetailsToolbar button:focus-visible { outline: 2px solid var(--c-archetype); outline-offset: 3px; }
+.itemDetailsDialog .rulesPanel { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 20px; }
+@media (max-width: 600px) { .itemDetailsDialog { width: calc(100vw - 20px); max-height: 90dvh; } .itemDetailsDialog .rulesPanel { padding: 16px; } }
+
+/* Одна рабочая область: сначала стойки, затем варианты для активного выбора. */
+.workspace.heroesLayout.stanceWorkspace { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.stanceWorkspace .builderPanel { order: 0; }
+.stanceWorkspace .libraryPanel { order: 1; position: static; max-height: none; overflow: visible; }
+.stanceWorkspace .previewPanel { display: none; }
+.stanceWorkspace .stanceStack { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.stanceWorkspace .stanceCard { margin: 0; }
+.stanceWorkspace .buildSlot small, .stanceWorkspace .buildSlot .badgeRow { display: none; }
+.stanceWorkspace .libraryList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); max-height: none; overflow: visible; }
+.stanceWorkspace .libraryEntry .cardSummary { -webkit-line-clamp: 1; }
+@media (max-width: 850px) { .stanceWorkspace .stanceStack { grid-template-columns: 1fr; } }
