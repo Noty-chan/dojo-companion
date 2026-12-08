@@ -183,7 +183,7 @@ export function SavedHeroesWorkspace({
       </div>
 
       {savedHeroes.length === 0 ? (
-        <EmptyHint text="Сохраненных героев пока нет. Соберите героя и нажмите «Сохранить текущего»." />
+        <EmptyHint text="Сохранённых героев пока нет. Соберите героя и нажмите «Сохранить героя»." />
       ) : (
         <div className="savedHeroList">
           {savedHeroes.map((hero) => (

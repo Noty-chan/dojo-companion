@@ -577,6 +577,9 @@ function App() {
       itemById(data, build.stances[0]?.styleId),
     [build.stances, chosenArchetypes, data, inspectedItemId],
   );
+  const inspectedOwner = inspectedItem && (inspectedItem.kind === "form" || inspectedItem.kind === "style")
+    ? build.stances.find((stance) => (inspectedItem.kind === "form" ? stance.formId : stance.styleId) === inspectedItem.id)
+    : undefined;
   const activeReferenceSection = useMemo(() => {
     const sections = data.referenceSections ?? [];
     return sections.find((section) => section.id === activeReferenceSectionId) ?? sections[0];
@@ -1193,13 +1196,16 @@ function App() {
 
   function toggleArchetype(item: LibraryItem) {
     const limit = creationPathLimit(build.creationPath);
+    if (limit > 1 && !build.archetypeIds.includes(item.id) && build.archetypeIds.length >= limit) {
+      setImportMessage(`Уже выбрано ${limit} архетипа. Сначала уберите один из выбранных.`);
+      return;
+    }
     setBuild((current) => {
-      let archetypeIds = current.archetypeIds.includes(item.id)
+      const archetypeIds = current.archetypeIds.includes(item.id)
         ? current.archetypeIds.filter((id) => id !== item.id)
         : limit === 1
           ? [item.id]
           : [...current.archetypeIds, item.id];
-      if (archetypeIds.length > limit) archetypeIds = [...archetypeIds.slice(0, limit - 1), item.id];
       return {
         ...current,
         archetypeIds,
@@ -1284,13 +1290,6 @@ function App() {
       if (existing) { setStanceValue(existing.id, { formId: undefined }); setActiveStanceId(existing.id); setActiveKind("form"); return; }
       if (replacement && formSkillForForm(data, item.id)?.id === replacement) setImportMessage("Выбранная форма даёт ваш заменённый навык. Прежний навык формы восстановлен; замену можно выбрать заново.");
       setStanceValue(activeStanceId, { formId: item.id });
-      const currentSlot = build.stances.find((stance) => stance.id === activeStanceId);
-      if (build.creationPath !== "vortex" && !currentSlot?.styleId) setActiveKind("style");
-      const nextEmpty = build.stances.find((stance) => stance.id !== activeStanceId && (build.creationPath === "vortex" ? !stance.formId : !stance.formId || !stance.styleId));
-      if (nextEmpty && (build.creationPath === "vortex" || currentSlot?.styleId)) {
-        setActiveStanceId(nextEmpty.id);
-        if (build.creationPath !== "vortex") setActiveKind(nextEmpty.formId ? "style" : "form");
-      }
       return;
     }
     if (item.kind === "style") {
@@ -1298,13 +1297,6 @@ function App() {
       const existing = build.stances.find((stance) => stance.styleId === item.id);
       if (existing) { setStanceValue(existing.id, { styleId: undefined }); setActiveStanceId(existing.id); setActiveKind("style"); return; }
       setStanceValue(activeStanceId, { styleId: item.id });
-      const currentSlot = build.stances.find((stance) => stance.id === activeStanceId);
-      if (build.creationPath !== "vortex" && !currentSlot?.formId) setActiveKind("form");
-      const nextEmpty = build.stances.find((stance) => stance.id !== activeStanceId && (build.creationPath === "vortex" ? !stance.styleId : !stance.formId || !stance.styleId));
-      if (nextEmpty && (build.creationPath === "vortex" || currentSlot?.formId)) {
-        setActiveStanceId(nextEmpty.id);
-        if (build.creationPath !== "vortex") setActiveKind(nextEmpty.formId ? "style" : "form");
-      }
     }
   }
 
@@ -1574,12 +1566,12 @@ function App() {
         </div>
       </header>
 
-      <section className={`workspace ${activeMode}Layout ${activeMode === "heroes" && (heroSection !== "builder" || activeStep === "path" || activeStep === "export" || (build.creationPath === "vortex" && activeStep === "archetypes")) ? "builderFocused" : ""} ${activeMode === "heroes" && heroSection === "builder" && activeStep === "stances" ? "stanceWorkspace" : ""}`}>
+      <section className={`workspace ${activeMode}Layout ${activeMode === "heroes" && (heroSection !== "builder" || activeStep === "path" || activeStep === "export" || (build.creationPath === "vortex" && activeStep === "archetypes")) ? "builderFocused" : ""} ${activeMode === "heroes" && heroSection === "builder" ? "choiceWorkspace" : ""}`}>
         {activeMode === "heroes" && heroSection === "builder" && activeStep !== "path" && activeStep !== "export" && !(build.creationPath === "vortex" && activeStep === "archetypes") && (
         <aside className="libraryPanel">
           <div className="panelHeader">
-            <h2>Библиотека</h2>
-            <span>{visibleItems.length} / {data.items.length}</span>
+            <h2>{kindLabels[activeKind]} — {["stances", "forms", "styles"].includes(activeStep) ? `${activeStep === "stances" ? "стойка" : "выбор"} ${Math.max(0, build.stances.findIndex((s) => s.id === activeStanceId)) + 1}` : "выберите вариант"}</h2>
+            <span>{visibleItems.length} вариантов</span>
           </div>
           <div className="searchBox">
             <Search size={18} />
@@ -1601,9 +1593,16 @@ function App() {
               </button>
             ))}
           </div>
+          {(["stances", "forms", "styles"].includes(activeStep)) && <div className="stanceChooser stickyStanceChooser" role="group" aria-label={activeStep === "stances" ? "Выбор стойки" : "Выбор ячейки"}>
+            {build.stances.map((stance, index) => <button key={stance.id} type="button" className={activeStanceId === stance.id ? "active" : ""} aria-pressed={activeStanceId === stance.id} onClick={() => setActiveStanceId(stance.id)}><strong>{activeStep === "stances" ? (stance.name || `Стойка ${index + 1}`) : `Выбор ${index + 1}`}</strong><span>{activeStep === "forms" ? (itemById(data, stance.formId)?.nameRu ?? "Форма не выбрана") : activeStep === "styles" ? (itemById(data, stance.styleId)?.nameRu ?? "Стиль не выбран") : `${itemById(data, stance.formId)?.nameRu ?? "Форма не выбрана"} / ${itemById(data, stance.styleId)?.nameRu ?? "Стиль не выбран"}`}</span></button>)}
+          </div>}
           <div className="libraryList">
-            {activeKind === "style" && build.creationPath !== "vortex" && chosenArchetypes.length === 0 && <p>Сначала выберите архетипы на предыдущем шаге: от них зависят доступные стили.</p>}
-            {visibleItems.map((item) => (
+            {activeKind === "style" && build.creationPath !== "vortex" && chosenArchetypes.length === 0 && <p>Сначала выберите архетипы: от них зависят доступные стили. <button type="button" onClick={() => goToBuilderStep("archetypes")}>Перейти к архетипам</button></p>}
+            {visibleItems.map((item) => {
+              const owner = (item.kind === "form" || item.kind === "style") ? build.stances.find((stance) => (item.kind === "form" ? stance.formId : stance.styleId) === item.id) : undefined;
+              const usedElsewhere = !!owner && owner.id !== activeStanceId;
+              const ownerLabel = owner && build.creationPath === "vortex" ? `выбор ${build.stances.findIndex((stance) => stance.id === owner.id) + 1}` : owner?.name;
+              return (
               <article key={item.id} className={`libraryEntry ${isItemSelected(item) ? "selected" : ""}`}>
                 <span className="colorBar" style={{ background: item.color }} />
                 <div className="libraryEntryText">
@@ -1614,12 +1613,12 @@ function App() {
                 </div>
                 <div className="libraryEntryActions">
                   <button type="button" onClick={() => { setInspectedItemId(item.id); setShowItemDetails(true); }} aria-label={`Подробнее: ${item.nameRu}`}>Подробнее</button>
-                  <button type="button" onClick={() => addItemToBuild(item)} aria-label={`${isItemSelected(item) && ["archetype", "skill", "form", "style"].includes(item.kind) ? "Убрать" : "Выбрать"}: ${item.nameRu}`}>
-                    {isItemSelected(item) ? (item.kind === "stat" ? "Выбрано" : "Убрать") : "Выбрать"}
+                  <button type="button" disabled={usedElsewhere} onClick={() => addItemToBuild(item)} aria-label={usedElsewhere ? `${item.nameRu}: уже занято — ${ownerLabel}` : `${isItemSelected(item) && ["archetype", "skill", "form", "style"].includes(item.kind) ? "Убрать" : "Выбрать"}: ${item.nameRu}`}>
+                    {usedElsewhere ? `Уже выбрано: ${ownerLabel}` : isItemSelected(item) ? (item.kind === "stat" ? "Выбрано" : "Убрать") : "Выбрать"}
                   </button>
                 </div>
               </article>
-            ))}
+            ); })}
           </div>
         </aside>
         )}
@@ -1687,13 +1686,12 @@ function App() {
               number={build.creationPath === "vortex" ? "3" : "2"}
               title={build.creationPath === "vortex" ? "Способности Вихря" : "Архетипы и способности"}
               detail={build.creationPath === "vortex" ? "Способности определяются архетипами выбранных стилей. Каждый ход выбирайте одну из них, не повторяя её два хода подряд." : `${creationPathLabels[build.creationPath]} выбирает ${creationPathLimit(build.creationPath)} архетип(а/ов).`}
-              action={build.creationPath === "vortex" ? undefined : <button onClick={() => setActiveKind("archetype")}>Открыть архетипы</button>}
             />
             <div className="selectedGrid">
               {chosenArchetypes.map((item) => (
                 <AbilityBlock key={item.id} item={item} path={build.creationPath} />
               ))}
-              {chosenArchetypes.length === 0 && <EmptyHint text={build.creationPath === "vortex" ? "Вернитесь к предыдущему шагу и выберите стили: их архетипы определят способности." : "Выберите архетип в библиотеке слева."} />}
+              {chosenArchetypes.length === 0 && <EmptyHint text={build.creationPath === "vortex" ? "Вернитесь к предыдущему шагу и выберите стили: их архетипы определят способности." : "Выберите архетип из списка ниже."} />}
             </div>
           </section>
 
@@ -1725,13 +1723,14 @@ function App() {
                   : "Каждая стойка состоит из одной формы и одного стиля; формы и стили не повторяются."
               }
             />
-            <p className="activeChoiceHint">Сейчас редактируется стойка № {Math.max(0, build.stances.findIndex((stance) => stance.id === activeStanceId)) + 1}. Нажмите на другую стойку, чтобы изменить её.</p>
+            <p className="activeChoiceHint">Выберите стойку, затем форму и стиль в списке ниже. Нажмите выбранный вариант ещё раз, чтобы убрать его.</p>
             <div className="stanceStack">
               {build.stances.map((stance, index) => {
+                if (stance.id !== activeStanceId) return null;
                 const form = itemById(data, stance.formId);
                 const style = itemById(data, stance.styleId);
                 return (
-                  <article key={stance.id} className={`stanceCard ${activeStanceId === stance.id ? "selected" : ""}`} onClick={() => setActiveStanceId(stance.id)}>
+                  <article key={stance.id} className="stanceCard selected">
                     <div className="stanceTop">
                       <span className="stanceIndex">{index + 1}</span>
                       <input
@@ -1813,7 +1812,7 @@ function App() {
           </section>
 
           <section className="stepCard" hidden={activeStep !== "export"}>
-            <StepHeader number={build.creationPath === "vortex" ? "7" : "6"} title="Проверка персонажа" detail="Проверьте сборку и выберите формат экспорта." />
+            <StepHeader number={build.creationPath === "vortex" ? "7" : "6"} title="Проверка персонажа" detail="Проверьте сборку и сохраните героя. При желании экспортируйте его." />
             <div className="validationBox">
               {issues.map((issue) => (
                 <div key={`${issue.title}-${issue.detail}`} className={`issue ${issue.level}`}>
@@ -1823,6 +1822,10 @@ function App() {
               ))}
             </div>
             <textarea value={build.notes} onChange={(event) => patchBuild({ notes: event.target.value })} placeholder="Заметки к персонажу" />
+            <div className="finishHeroActions">
+              <button type="button" className="primaryButton" onClick={() => saveCurrentHero()}>{activeSavedHeroId ? "Обновить сохранение" : "Сохранить героя"}</button>
+              <button type="button" onClick={() => setHeroSection("sheet")}>Открыть лист героя</button>
+            </div>
             <ExportPanel onExport={(kind) => runExport(kind, data, build)} />
           </section>
           <nav className="builderStepNavigation" aria-label="Шаги создания персонажа">
@@ -2031,6 +2034,11 @@ function App() {
       <dialog ref={itemDetailsDialog} className="itemDetailsDialog" aria-label={inspectedItem ? `Описание: ${inspectedItem.nameRu}` : "Описание элемента"} onClose={() => setShowItemDetails(false)}>
         <div className="itemDetailsToolbar">
           <span>Описание</span>
+          {activeMode === "heroes" && heroSection === "builder" && inspectedItem && (
+            <button type="button" disabled={!!inspectedOwner && inspectedOwner.id !== activeStanceId} onClick={() => { addItemToBuild(inspectedItem); itemDetailsDialog.current?.close(); }}>
+              {inspectedOwner && inspectedOwner.id !== activeStanceId ? "Уже выбрано в другом месте" : isItemSelected(inspectedItem) ? (inspectedItem.kind === "stat" ? "Выбрано" : "Убрать") : "Выбрать"}
+            </button>
+          )}
           <button type="button" onClick={() => itemDetailsDialog.current?.close()} autoFocus>Закрыть <span aria-hidden="true">×</span></button>
         </div>
         <RulesPanel item={inspectedItem} currentPath={build.creationPath} />

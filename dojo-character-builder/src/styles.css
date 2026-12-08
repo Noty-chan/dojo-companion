@@ -4406,6 +4406,10 @@ button:disabled, button:disabled * { cursor: default; }
 .builderStepNavigation button { min-width: 120px; min-height: 42px; padding: 8px 18px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-weight: 800; border-radius: 6px; }
 .builderStepNavigation button:last-child:not(:disabled) { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
 .builderStepNavigation button:disabled { opacity: .5; cursor: default; }
+.finishHeroActions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.finishHeroActions button { min-height: 44px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 0; background: var(--surface-2); color: var(--ink); font-weight: 800; }
+.finishHeroActions .primaryButton { background: var(--c-archetype); border-color: var(--c-archetype); color: #fff; }
+:root[data-theme="dark"] .finishHeroActions .primaryButton { color: #14141b; }
 
 /* Внутренние экраны: крупные области и цветовые полосы вместо вложенных рамок. */
 .heroesLayout .libraryPanel, .heroesLayout .builderPanel, .heroesLayout .previewPanel,
@@ -4489,3 +4493,39 @@ button:disabled, button:disabled * { cursor: default; }
 .stanceWorkspace .libraryList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); max-height: none; overflow: visible; }
 .stanceWorkspace .libraryEntry .cardSummary { -webkit-line-clamp: 1; }
 @media (max-width: 850px) { .stanceWorkspace .stanceStack { grid-template-columns: 1fr; } }
+
+/* Выбор и его результат находятся в одном потоке, без боковой сводки. */
+.workspace.heroesLayout.choiceWorkspace { grid-template-columns: minmax(0, 1fr); align-content: start; }
+.choiceWorkspace .builderPanel { order: 0; }
+.choiceWorkspace .libraryPanel { order: 1; position: static; max-height: none; overflow: visible; }
+.choiceWorkspace .previewPanel { display: none; }
+.choiceWorkspace .libraryList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); max-height: none; overflow: visible; }
+.choiceWorkspace .libraryEntry .cardSummary { -webkit-line-clamp: 3; }
+.stanceChooser { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.stanceChooser button { flex: 1 1 190px; text-align: left; padding: 10px 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 3px solid var(--line); cursor: pointer; }
+.stanceChooser button.active { border-bottom-color: var(--c-archetype); background: var(--tint-purple); }
+.stanceChooser button span { display: block; margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.stanceChooser button:focus-visible { outline: 2px solid var(--c-archetype); outline-offset: 2px; }
+.stickyStanceChooser { position: sticky; top: 0; z-index: 5; margin: 0 -12px 12px; padding: 6px 12px; background: var(--surface-2); box-shadow: 0 4px 8px #0002; }
+.choiceWorkspace .libraryEntry button { scroll-margin-block: 150px; }
+@media (max-width: 700px) { .stickyStanceChooser { flex-wrap: nowrap; overflow-x: auto; } .stickyStanceChooser button { flex: 0 0 150px; } }
+.choiceWorkspace .stanceStack { display: block; }
+@media (min-width: 1001px) {
+  .workspace.heroesLayout.choiceWorkspace { grid-template-columns: 190px minmax(0, 1fr); align-content: start; }
+  .choiceWorkspace .builderPanel { display: contents; }
+  .choiceWorkspace .sectionSwitch, .choiceWorkspace .characterHeader { grid-column: 1 / -1; }
+  .choiceWorkspace .stepRail { grid-column: 1; grid-row: 3 / span 2; display: flex; flex-direction: column; align-self: start; }
+  .choiceWorkspace .stepRail button { text-align: left; justify-content: flex-start; }
+  .choiceWorkspace .stepCard:not([hidden]) { grid-column: 2; grid-row: 3; }
+  .choiceWorkspace .libraryPanel { grid-column: 2; grid-row: 4; }
+  .choiceWorkspace .builderStepNavigation { grid-column: 2; grid-row: 5; }
+}
+@media (max-width: 1000px) {
+  .choiceWorkspace .builderPanel { display: contents; }
+  .choiceWorkspace .sectionSwitch { grid-column: 1; grid-row: 1; }
+  .choiceWorkspace .characterHeader { grid-column: 1; grid-row: 2; }
+  .choiceWorkspace .stepRail { grid-column: 1; grid-row: 3; }
+  .choiceWorkspace .stepCard:not([hidden]) { grid-column: 1; grid-row: 4; }
+  .choiceWorkspace .libraryPanel { grid-column: 1; grid-row: 5; }
+  .choiceWorkspace .builderStepNavigation { grid-column: 1; grid-row: 6; }
+}
