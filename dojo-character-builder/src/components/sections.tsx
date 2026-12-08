@@ -146,6 +146,8 @@ export function SavedHeroesWorkspace({
   savedHeroes,
   activeSavedHeroId,
   saveCurrentHero,
+  saveAsNewHero,
+  newHero,
   loadSavedHero,
   deleteSavedHero,
 }: {
@@ -154,6 +156,8 @@ export function SavedHeroesWorkspace({
   savedHeroes: SavedHero[];
   activeSavedHeroId?: string;
   saveCurrentHero: () => void;
+  saveAsNewHero: () => void;
+  newHero: () => void;
   loadSavedHero: (hero: SavedHero) => void;
   deleteSavedHero: (id: string) => void;
 }) {
@@ -165,10 +169,11 @@ export function SavedHeroesWorkspace({
           <h2>Сохраненные герои</h2>
           <p>Пока это быстрые локальные слоты в браузере. Их можно загрузить обратно в билдер и экспортировать уже привычными форматами.</p>
         </div>
-        <button className="primaryButton" onClick={saveCurrentHero}>
-          <Download size={17} />
-          Сохранить текущего
-        </button>
+        <div>
+          <button className="primaryButton" onClick={saveCurrentHero}><Download size={17} />{activeSavedHeroId ? "Обновить сохранение" : "Сохранить героя"}</button>
+          {activeSavedHeroId && <button onClick={saveAsNewHero}>Сохранить как нового</button>}
+          <button onClick={newHero}>Новый герой</button>
+        </div>
       </div>
 
       <div className="savedHeroCurrent">

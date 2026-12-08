@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BuilderData, CharacterBuild, LibraryItem } from "../types";
-import { normalizeBuild, safeFileName, validateBuild, unsupportedBuildReason } from "./build";
+import { normalizeBuild, safeFileName, validateBuild, unsupportedBuildReason, skillsAfterFormChange } from "./build";
 
 function item(partial: Partial<LibraryItem> & Pick<LibraryItem, "id" | "kind" | "nameRu">): LibraryItem {
   return {
@@ -44,7 +44,53 @@ function validAdeptBuild(): CharacterBuild {
   });
 }
 
+describe("смена формы и навыки", () => {
+  it("убирает навык удалённой формы и восстанавливает его при возврате", () => {
+    const build = validAdeptBuild();
+    const stances = build.stances.map((s, i) => i === 0 ? { ...s, formId: undefined } : s);
+    const skills = skillsAfterFormChange(data, build, stances);
+    expect(skills).toEqual(["skill-2", "skill-3"]);
+    expect(skillsAfterFormChange(data, { ...build, stances, skillIds: skills }, build.stances)).toEqual(["skill-1", "skill-2", "skill-3"]);
+  });
+
+  it("сохраняет замену навыка второй формы при удалении и возврате первой", () => {
+    const build = { ...validAdeptBuild(), skillIds: ["skill-1", "extra", "skill-3"] };
+    const stances = build.stances.map((s, i) => i === 0 ? { ...s, formId: undefined } : s);
+    const skills = skillsAfterFormChange(data, build, stances);
+    expect(skills).toEqual(expect.arrayContaining(["skill-3", "extra"]));
+    expect(skills).not.toContain("skill-2");
+    const restored = skillsAfterFormChange(data, { ...build, stances, skillIds: skills }, build.stances);
+    expect(new Set(restored)).toEqual(new Set(["skill-1", "extra", "skill-3"]));
+  });
+
+  it("сбрасывает замену при удалении формы с заменённым навыком", () => {
+    const build = { ...validAdeptBuild(), skillIds: ["skill-1", "extra", "skill-3"] };
+    const stances = build.stances.map((s, i) => i === 1 ? { ...s, formId: undefined } : s);
+    expect(skillsAfterFormChange(data, build, stances)).toEqual(["skill-1", "skill-3"]);
+  });
+
+  it("делает замену обычным навыком, если новую форму она даёт сама", () => {
+    const build = { ...validAdeptBuild(), skillIds: ["skill-1", "extra", "skill-3"] };
+    const extended = { ...data, items: [...data.items, item({ id: "form-4", kind: "form", nameRu: "Четвёртая" }), item({ id: "extra", kind: "skill", nameRu: "Другой", formId: "form-4" })] };
+    const stances = build.stances.map((s, i) => i === 0 ? { ...s, formId: "form-4" } : s);
+    expect(new Set(skillsAfterFormChange(extended, build, stances))).toEqual(new Set(["extra", "skill-2", "skill-3"]));
+  });
+});
+
 describe("normalizeBuild", () => {
+  it("сохраняет явно пустые навыки при повторной загрузке героя с формой", () => {
+    const original = { ...validAdeptBuild(), skillIds: [] };
+    const imported = normalizeBuild(data, JSON.parse(JSON.stringify(original)));
+    expect(imported.skillIds).toEqual([]);
+    expect(normalizeBuild(data, imported).skillIds).toEqual([]);
+  });
+
+  it("восстанавливает навыки форм в старой записи без поля skillIds", () => {
+    const build = validAdeptBuild();
+    const { skillIds: _omitted, ...legacy } = build;
+    expect(normalizeBuild(data, legacy).skillIds).toEqual(["skill-1", "skill-2", "skill-3"]);
+  });
+
   it("восстанавливает три стойки и подтягивает навыки форм", () => {
     const build = normalizeBuild(data, { stances: [{ id: "s", name: "Одна", formId: "form-1" }] });
     expect(build.stances).toHaveLength(3);

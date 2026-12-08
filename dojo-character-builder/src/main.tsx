@@ -28,6 +28,7 @@ import {
   normalizeBuild,
   unsupportedBuildReason,
   safeFileName,
+  skillsAfterFormChange,
   validateBuild,
 } from "./utils/build";
 import type { AppMode, EncounterPreset, EnemyResolved, HeroRuntime, HeroSection, Party, SavedHero, SceneState, WorkshopSection } from "./appTypes";
@@ -95,6 +96,7 @@ const enemyBuildStorageKey = "panic-dojo.enemy-build.v1";
 const enemyRosterStorageKey = "panic-dojo.enemy-roster.v1";
 const encounterPresetsStorageKey = "panic-dojo.encounter-presets.v1";
 const currentBuildStorageKey = "panic-dojo.current-build.v1";
+const currentHeroIdentityKey = "panic-dojo.current-hero-id.v1";
 const heroRuntimeStorageKey = "panic-dojo.hero-runtime.v1";
 const partiesStorageKey = "panic-dojo.parties.v1";
 const activePartyStorageKey = "panic-dojo.active-party.v1";
@@ -227,6 +229,16 @@ function protectedCurrentBuild(): { raw: string; reason: string } | undefined {
   } catch { return undefined; }
 }
 
+function legacyCurrentBuild(): string | undefined {
+  try {
+    const raw = window.localStorage.getItem(currentBuildStorageKey);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (unsupportedBuildReason(parsed)) return undefined;
+    return (parsed as Record<string, unknown>).skillIds === undefined ? raw : undefined;
+  } catch { return undefined; }
+}
+
 // Текущий герой в билдере: до этого сцена и враг переживали F5, а недособранный герой — нет.
 // Нормализуем на seed-данных; после загрузки builder-data.json билд нормализуется повторно.
 function loadCurrentBuild(): CharacterBuild {
@@ -318,9 +330,18 @@ function App() {
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [protectedBuild] = useState(() => protectedCurrentBuild());
   const [protectedHeroes] = useState(() => protectedSavedHeroes());
+  const [legacyBuild] = useState(() => legacyCurrentBuild());
+  const [legacyReady, setLegacyReady] = useState(() => !legacyBuild);
+  const [catalogFailed, setCatalogFailed] = useState(false);
   const [build, setBuild] = useState<CharacterBuild>(() => loadCurrentBuild());
   const [savedHeroes, setSavedHeroes] = useState<SavedHero[]>(() => loadSavedHeroes());
-  const [activeSavedHeroId, setActiveSavedHeroId] = useState<string | undefined>();
+  const [activeSavedHeroId, setActiveSavedHeroId] = useState<string | undefined>(() => {
+    try {
+      const identity = JSON.parse(window.localStorage.getItem(currentHeroIdentityKey) ?? "null");
+      const current = loadCurrentBuild();
+      return identity && typeof identity.id === "string" && identity.updatedAt === current.updatedAt && loadSavedHeroes().some((hero) => hero.id === identity.id) ? identity.id : undefined;
+    } catch { return undefined; }
+  });
   const [heroRuntime, setHeroRuntime] = useState<HeroRuntime>(() => loadHeroRuntime());
   const [parties, setParties] = useState<Party[]>(() => loadParties());
   const [activePartyId, setActivePartyId] = useState<string | undefined>(() => {
@@ -373,6 +394,36 @@ function App() {
   const formSelectionKey = build.stances.map((stance) => `${stance.id}:${stance.formId ?? ""}`).join("|");
   useEffect(() => { setPendingSkillId(undefined); }, [activeStep, activeSavedHeroId, activeMode, heroSection, build.creationPath, formSelectionKey]);
   const [importMessage, setImportMessage] = useState("");
+  const importQueue = useRef<{ files: File[]; index: number } | null>(null);
+  const importRunning = useRef(false);
+  const [importQueueStep, setImportQueueStep] = useState(0);
+
+  // Start the next file only after React has committed the preceding import.
+  useEffect(() => {
+    const batch = importQueue.current;
+    if (!batch || importRunning.current) return;
+    const file = batch.files[batch.index];
+    if (!file) return;
+    importRunning.current = true;
+    void importPortableFile(file).then((accepted) => {
+      if (!accepted) {
+        importQueue.current = null;
+        setImportMessage(`Импорт остановлен пользователем на «${file.name}». Обработано файлов: ${batch.index} из ${batch.files.length}.`);
+      } else {
+        batch.index += 1;
+        if (batch.index === batch.files.length) {
+          importQueue.current = null;
+          if (batch.files.length > 1) setImportMessage(`Импорт завершён: ${batch.index} файлов.`);
+        }
+      }
+    }).catch((error: unknown) => {
+      importQueue.current = null;
+      setImportMessage(`Импорт остановлен на «${file.name}»: ${error instanceof Error ? error.message : "файл повреждён или не распознан"}. Обработано файлов: ${batch.index} из ${batch.files.length}.`);
+    }).finally(() => {
+      importRunning.current = false;
+      if (importQueue.current) setImportQueueStep((step) => step + 1);
+    });
+  }, [importQueueStep]);
 
   useEffect(() => {
     if (!importMessage) return;
@@ -389,13 +440,23 @@ function App() {
       })
       .then((payload) => {
         if (ignore) return;
+        if (!Array.isArray(payload?.items)) throw new Error("Каталог правил повреждён");
+        if (legacyBuild && build.stances.some((stance) => {
+          if (!stance.formId) return false;
+          const forms = payload.items.filter((item: LibraryItem) => item?.id === stance.formId && item.kind === "form");
+          const skills = payload.items.filter((item: LibraryItem) => item?.kind === "skill" && item.formId === stance.formId);
+          return forms.length !== 1 || skills.length !== 1 || typeof skills[0].id !== "string" || !skills[0].id.trim() || payload.items.filter((item: LibraryItem) => item?.id === skills[0].id).length !== 1;
+        })) {
+          throw new Error("В каталоге отсутствуют формы или навыки сохранённого героя");
+        }
         setData(payload);
-        setBuild((current) => normalizeBuild(payload, current));
+        setBuild((current) => normalizeBuild(payload, legacyBuild ? { ...current, skillIds: undefined } : current));
+        setLegacyReady(true);
         setDataReady(true);
       })
       .catch((error) => {
         console.warn("Не удалось загрузить builder-data.json; работаем на встроенном наборе данных.", error);
-        if (!ignore) setDataReady(true);
+        if (!ignore) { setCatalogFailed(true); setDataReady(true); }
       });
     return () => {
       ignore = true;
@@ -444,11 +505,15 @@ function App() {
 
   useEffect(() => {
     try {
-      if (!protectedBuild) window.localStorage.setItem(currentBuildStorageKey, JSON.stringify(build));
+      if (!protectedBuild && legacyReady) {
+        window.localStorage.setItem(currentBuildStorageKey, JSON.stringify(build));
+        if (activeSavedHeroId) window.localStorage.setItem(currentHeroIdentityKey, JSON.stringify({ id: activeSavedHeroId, updatedAt: build.updatedAt }));
+        else window.localStorage.removeItem(currentHeroIdentityKey);
+      }
     } catch {
       // The in-progress build stays in memory for the session.
     }
-  }, [build]);
+  }, [build, activeSavedHeroId, protectedBuild, legacyReady]);
 
   useEffect(() => {
     try {
@@ -586,9 +651,32 @@ function App() {
     return { record, evictedName };
   }
 
-  function saveCurrentHero() {
+  function hasUnsavedHeroChanges() {
+    const saved = savedHeroes.find((hero) => hero.id === activeSavedHeroId);
+    const comparable = (value: CharacterBuild) => {
+      const { updatedAt: _updatedAt, ...content } = { ...normalizeBuild(data, value), skillIds: value.skillIds };
+      return JSON.stringify(content);
+    };
+    return comparable(build) !== comparable(saved?.build ?? emptyBuild());
+  }
+
+  function confirmReplaceCurrentHero() {
+    return !hasUnsavedHeroChanges() || window.confirm("В текущем герое есть несохранённые изменения. Они будут потеряны. Продолжить?");
+  }
+
+  function newHero() {
+    if (!confirmReplaceCurrentHero()) return;
+    setPendingSkillId(undefined);
+    setBuild(emptyBuild());
+    setActiveSavedHeroId(undefined);
+    setActiveStep("path");
+    setHeroSection("builder");
+    setImportMessage("Создан новый герой.");
+  }
+
+  function saveCurrentHero(asNew = false) {
     let saved: ReturnType<typeof upsertSavedHeroFromBuild>;
-    try { saved = upsertSavedHeroFromBuild(build, activeSavedHeroId); } catch (error) { setImportMessage(error instanceof Error ? error.message : "Сохранение отменено."); return; }
+    try { saved = upsertSavedHeroFromBuild(build, asNew ? undefined : activeSavedHeroId); } catch (error) { setImportMessage(error instanceof Error ? error.message : "Сохранение отменено."); return; }
     const { record, evictedName } = saved;
     setImportMessage(
       evictedName
@@ -597,9 +685,24 @@ function App() {
     );
   }
 
+  function legacySkillsAvailable(value: unknown): boolean {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const hero = value as Partial<CharacterBuild>;
+    if (hero.skillIds !== undefined) return true;
+    if (!dataReady || catalogFailed) return false;
+    return (hero.stances ?? []).every((stance) => {
+      if (!stance.formId) return true;
+      const forms = data.items.filter((item) => item?.id === stance.formId && item.kind === "form");
+      const skills = data.items.filter((item) => item?.kind === "skill" && item.formId === stance.formId);
+      return forms.length === 1 && skills.length === 1 && typeof skills[0].id === "string" && !!skills[0].id.trim() && data.items.filter((item) => item?.id === skills[0].id).length === 1;
+    });
+  }
+
   function loadSavedHero(hero: SavedHero) {
     const reason = unsupportedBuildReason(hero.build);
     if (reason) { setImportMessage(`${reason}. Сохранение не изменено.`); return; }
+    if (!legacySkillsAvailable(hero.build)) { setImportMessage("Для старого героя нужен полный каталог правил. Дождитесь загрузки или обновите страницу."); return; }
+    if (!confirmReplaceCurrentHero()) return;
     setPendingSkillId(undefined);
     setBuild(normalizeBuild(data, hero.build));
     setActiveSavedHeroId(hero.id);
@@ -615,6 +718,8 @@ function App() {
   function openSavedHeroSheet(hero: SavedHero) {
     const reason = unsupportedBuildReason(hero.build);
     if (reason) { setImportMessage(`${reason}. Сохранение не изменено.`); return; }
+    if (!legacySkillsAvailable(hero.build)) { setImportMessage("Для старого героя нужен полный каталог правил. Дождитесь загрузки или обновите страницу."); return; }
+    if (!confirmReplaceCurrentHero()) return;
     setPendingSkillId(undefined);
     setBuild(normalizeBuild(data, hero.build));
     setActiveSavedHeroId(hero.id);
@@ -928,6 +1033,12 @@ function App() {
 
   // --- Облако ---------------------------------------------------------------
 
+  const portableStateRef = useRef({ build, savedHeroes, parties, encounterPresets, sceneState, enemyRoster, enemyBuild });
+  portableStateRef.current = { build, savedHeroes, parties, encounterPresets, sceneState, enemyRoster, enemyBuild };
+  function portableStateChanged(before: typeof portableStateRef.current) {
+    return (Object.keys(before) as Array<keyof typeof before>).some((key) => before[key] !== portableStateRef.current[key]);
+  }
+
   function setCloudConfig(config?: CloudConfig) {
     saveCloudConfig(config);
     setCloudConfigState(config);
@@ -965,32 +1076,61 @@ function App() {
   async function pullFromCloud() {
     if (!cloudConfig) return;
     if (!window.confirm("Загрузить копию из облака? Локальные герои, пачки и сцены будут заменены облачными.")) return;
+    const before = portableStateRef.current;
     setCloudBusy(true);
     try {
       const snapshot = await pullSnapshot(cloudConfig);
+      if (portableStateChanged(before)) throw new Error("Данные изменились во время загрузки. Облачная копия не применена; повторите попытку.");
       if (!snapshot) {
         setImportMessage("В облаке пока нет сохранённой копии — сначала нажмите «В облако».");
         return;
       }
-      const cloudHeroes: unknown = snapshot.savedHeroes ?? [];
+      const cloudHeroes: unknown = snapshot.savedHeroes;
       if (!Array.isArray(cloudHeroes) || cloudHeroes.length > 24 || cloudHeroes.some((hero) => !hero || typeof hero !== "object" || typeof hero.id !== "string" || !hero.build) || new Set(cloudHeroes.map((hero) => hero.id)).size !== cloudHeroes.length) {
         throw new Error("Картотека облачной копии имеет неподдерживаемый формат. Локальные данные не изменены.");
       }
       const heroInputs = [snapshot.currentBuild, ...cloudHeroes.map((hero) => hero.build)].filter(Boolean);
       const unsupported = heroInputs.map(unsupportedBuildReason).find(Boolean);
       if (unsupported) throw new Error(`${unsupported}. Облачная копия не загружена; локальные данные не изменены.`);
-      setSavedHeroes(Array.isArray(snapshot.savedHeroes) ? snapshot.savedHeroes.filter((hero) => hero && typeof hero.id === "string" && hero.build) : []);
-      setParties(Array.isArray(snapshot.parties) ? snapshot.parties.map(normalizeParty) : []);
-      setEncounterPresets(Array.isArray(snapshot.encounterPresets) ? snapshot.encounterPresets : []);
-      setSceneState({ ...emptySceneState(), ...(snapshot.scene ?? {}) });
-      setEnemyRoster(Array.isArray(snapshot.enemyRoster) ? snapshot.enemyRoster.map((enemy) => normalizeEnemyBuild(enemy)) : []);
-      if (snapshot.enemyBuild) setEnemyBuild(normalizeEnemyBuild(snapshot.enemyBuild));
-      if (snapshot.currentBuild) {
-        setPendingSkillId(undefined);
-        setBuild(normalizeBuild(data, snapshot.currentBuild));
+      const nextParties = Array.isArray(snapshot.parties) ? snapshot.parties.map(normalizeParty) : [];
+      const nextPresets = Array.isArray(snapshot.encounterPresets) ? snapshot.encounterPresets : [];
+      const nextScene = { ...emptySceneState(), ...(snapshot.scene ?? {}) };
+      const nextRoster = Array.isArray(snapshot.enemyRoster) ? snapshot.enemyRoster.map(normalizeEnemyBuild) : [];
+      const nextEnemy = snapshot.enemyBuild ? normalizeEnemyBuild(snapshot.enemyBuild) : undefined;
+      const nextBuild = snapshot.currentBuild ? normalizeBuild(data, snapshot.currentBuild) : undefined;
+      const objectWithKeys = (value: unknown, allowed: string[]) => !!value && typeof value === "object" && !Array.isArray(value) && Object.keys(value).every((key) => allowed.includes(key));
+      const unchanged = (before: unknown, after: unknown): boolean => {
+        if (Array.isArray(before)) return Array.isArray(after) && before.length === after.length && before.every((v, i) => unchanged(v, after[i]));
+        if (before && typeof before === "object") return !!after && typeof after === "object" && Object.entries(before).every(([key, value]) => unchanged(value, (after as Record<string, unknown>)[key]));
+        return before === after;
+      };
+      const sceneKeys = Object.keys(emptySceneState());
+      const enemyKeys = ["schemaVersion", "id", "name", "level", "kind", "scaleId", "villainId", "superMoveId", "rosterId", "formId", "styleId", "count", "hpMax", "hpCurrent", "shield", "armorSpent", "armorState", "tokens", "notes", "updatedAt"];
+      const validEnemy = (value: unknown) => {
+        if (!objectWithKeys(value, enemyKeys)) return false;
+        const enemy = value as EnemyBuild;
+        return enemy.schemaVersion === 1 && typeof enemy.id === "string" && typeof enemy.name === "string" && ["stooge", "warrior", "boss"].includes(enemy.kind) && (enemy.armorState === undefined || ["none", "ready", "spent"].includes(enemy.armorState)) && [enemy.level, enemy.count, enemy.hpMax, enemy.hpCurrent, enemy.shield].every((n) => typeof n === "number" && Number.isFinite(n)) && typeof enemy.notes === "string" && typeof enemy.updatedAt === "string" && typeof enemy.armorSpent === "boolean" && objectWithKeys(enemy.tokens, Object.keys(emptyEnemyTokens)) && Object.values(enemy.tokens).every((n) => typeof n === "number" && Number.isFinite(n)) && unchanged(value, normalizeEnemyBuild(enemy));
+      };
+      const validScene = (value: unknown) => objectWithKeys(value, sceneKeys) && sceneKeys.every((key) => Object.prototype.hasOwnProperty.call(value, key)) && Object.entries(value as Record<string, unknown>).every(([key, field]) => key === "arenaParameterIds" || key === "tiltedParameterIds" ? Array.isArray(field) && field.every((v) => typeof v === "string") : typeof field === "string") && enemyScales.some((scale) => scale.id === (value as SceneState).scaleId) && unchanged(value, { ...emptySceneState(), ...(value as SceneState) });
+      const validParty = (value: unknown) => objectWithKeys(value, ["id", "name", "notes", "heroIds", "updatedAt"]) && unchanged(value, normalizeParty(value as Party)) && typeof (value as Party).id === "string" && typeof (value as Party).name === "string" && typeof (value as Party).notes === "string" && typeof (value as Party).updatedAt === "string" && Array.isArray((value as Party).heroIds) && (value as Party).heroIds.every((id) => typeof id === "string");
+      const validPreset = (value: EncounterPreset) => objectWithKeys(value, ["id", "name", "updatedAt", "scene", "roster"]) && typeof value.id === "string" && typeof value.name === "string" && typeof value.updatedAt === "string" && validScene(value.scene) && Array.isArray(value.roster) && value.roster.every(validEnemy);
+      if (snapshot.schemaVersion !== 1 || typeof snapshot.savedAt !== "string" || !Number.isFinite(Date.parse(snapshot.savedAt)) || !cloudHeroes.every((hero) => objectWithKeys(hero, ["id", "name", "playerName", "updatedAt", "build"]) && typeof hero.name === "string" && typeof hero.playerName === "string" && typeof hero.updatedAt === "string" && unchanged(hero.build, normalizeBuild(data, hero.build))) || !Array.isArray(snapshot.parties) || !snapshot.parties.every(validParty) || !Array.isArray(snapshot.encounterPresets) || !snapshot.encounterPresets.every(validPreset) || !validScene(snapshot.scene) || !Array.isArray(snapshot.enemyRoster) || !snapshot.enemyRoster.every(validEnemy) || !validEnemy(snapshot.enemyBuild) || !snapshot.currentBuild || !unchanged(snapshot.currentBuild, nextBuild) || !objectWithKeys(snapshot, ["schemaVersion", "savedAt", "savedHeroes", "parties", "encounterPresets", "scene", "enemyRoster", "enemyBuild", "currentBuild"])) {
+        throw new Error("Облачная копия содержит неподдерживаемые данные; загрузка отменена без изменений.");
       }
+      const savedAt = new Date(snapshot.savedAt).toLocaleString();
+      setSavedHeroes(cloudHeroes);
+      setParties(nextParties);
+      setEncounterPresets(nextPresets);
+      setSceneState(nextScene);
+      setEnemyRoster(nextRoster);
+      if (nextEnemy) setEnemyBuild(nextEnemy);
+      if (nextBuild) {
+        setPendingSkillId(undefined);
+        setBuild(nextBuild);
+      }
+      setActiveSavedHeroId(undefined);
       setActivePartyId(undefined);
-      setImportMessage(`Прогресс загружен из облака (копия от ${new Date(snapshot.savedAt).toLocaleString()}).`);
+      setImportMessage(`Прогресс загружен из облака (копия от ${savedAt}).`);
     } catch (error) {
       setImportMessage(error instanceof Error ? error.message : "Не удалось загрузить из облака.");
     } finally {
@@ -1077,23 +1217,9 @@ function App() {
   function setStanceValue(stanceId: string, patch: Partial<CharacterBuild["stances"][number]>) {
     setBuild((current) => {
       const stances = current.stances.map((stance) => (stance.id === stanceId ? { ...stance, ...patch } : stance));
-      const previousFormSkills = syncSkillsForStances(current.stances);
-      const replacementSkill = current.skillIds.find((id) => !previousFormSkills.includes(id));
-      const replacedFormSkill = replacementSkill ? previousFormSkills.find((id) => !current.skillIds.includes(id)) : undefined;
       const formChanged = Object.prototype.hasOwnProperty.call(patch, "formId");
       const styleChanged = Object.prototype.hasOwnProperty.call(patch, "styleId");
-      const nextFormSkills = formChanged ? syncSkillsForStances(stances) : current.skillIds;
-      const replacedFormRemoved = formChanged && replacedFormSkill && !nextFormSkills.includes(replacedFormSkill);
-      if (formChanged && replacementSkill && !replacedFormRemoved && !nextFormSkills.includes(replacementSkill)) {
-        const replacedIndex = replacedFormSkill ? nextFormSkills.indexOf(replacedFormSkill) : -1;
-        if (replacedIndex >= 0) nextFormSkills.splice(replacedIndex, 1);
-        if (nextFormSkills.length < 3) {
-          nextFormSkills.push(replacementSkill);
-        } else {
-          const replacementIndex = Math.min(current.skillIds.indexOf(replacementSkill), nextFormSkills.length - 1);
-          nextFormSkills[replacementIndex] = replacementSkill;
-        }
-      }
+      const nextFormSkills = formChanged ? skillsAfterFormChange(data, current, stances) : current.skillIds;
       const vortexArchetypes = current.creationPath === "vortex" && styleChanged
         ? [...new Set(stances.map((stance) => itemById(data, stance.styleId)?.family).filter(Boolean))]
             .map((family) => data.items.find((item) => item.kind === "archetype" && item.nameRu === family)?.id)
@@ -1213,12 +1339,14 @@ function App() {
       setActiveMode("workshop");
       setWorkshopSection("heroes");
       setImportMessage(`Импортирована пачка: ${party.name || sourceName} (${incomingHeroes.length} героев).`);
-      return;
+      return true;
     }
     if (record.type?.includes("character") || (record.build && Array.isArray((record.build as CharacterBuild).stances))) {
       const rawBuild = record.build ?? payload;
       const unsupported = unsupportedBuildReason(rawBuild);
       if (unsupported) throw new Error(`${unsupported}. Герой не импортирован, исходный файл не изменён.`);
+      if (!legacySkillsAvailable(rawBuild)) throw new Error("Для старого героя нужен полный каталог правил. Импорт отменён.");
+      if (!confirmReplaceCurrentHero()) return false;
       const imported = normalizeBuild(data, rawBuild as Partial<CharacterBuild>);
       const { record: saved, evictedName } = upsertSavedHeroFromBuild(imported);
       setPendingSkillId(undefined);
@@ -1230,7 +1358,7 @@ function App() {
           ? `Импортирован и сохранён герой: ${saved.name}. Лимит 24 — удалено самое старое: ${evictedName}.`
           : `Импортирован и сохранён герой: ${saved.name}`,
       );
-      return;
+      return true;
     }
     if (record.type?.includes("enemy") && record.build) {
       const imported = normalizeEnemyBuild(record.build as EnemyBuild);
@@ -1238,16 +1366,19 @@ function App() {
       setActiveMode("workshop");
       setWorkshopSection("enemy");
       setImportMessage(`Импортирован враг: ${imported.name || sourceName}`);
-      return;
+      return true;
     }
     if (record.type?.includes("encounter") || record.roster) {
-      setSceneState({ ...emptySceneState(), ...(record.scene ?? {}) });
-      setEnemyRoster((record.roster ?? []).map((enemy) => normalizeEnemyBuild(enemy)));
-      if (record.current) setEnemyBuild(normalizeEnemyBuild(record.current));
+      const importedScene = { ...emptySceneState(), ...(record.scene ?? {}) };
+      const importedRoster = (record.roster ?? []).map((enemy) => normalizeEnemyBuild(enemy));
+      const importedCurrent = record.current ? normalizeEnemyBuild(record.current) : undefined;
+      setSceneState(importedScene);
+      setEnemyRoster(importedRoster);
+      if (importedCurrent) setEnemyBuild(importedCurrent);
       setActiveMode("workshop");
       setWorkshopSection("scene");
       setImportMessage(`Импортирована сцена: ${record.scene?.name || sourceName}`);
-      return;
+      return true;
     }
     throw new Error("Не удалось распознать данные файла.");
   }
@@ -1267,35 +1398,36 @@ function App() {
       setImportMessage(`Картинка добавлена: ${file.name}`);
     } catch {
       setImportMessage(`Картинка «${file.name}» добавлена, но не сохранилась в хранилище — после перезагрузки она исчезнет.`);
+      throw new Error("картинка добавлена временно, но не сохранилась в хранилище");
     }
   }
 
   async function importPortableFile(file: File) {
+    const before = portableStateRef.current;
     if (file.type === "image/png" || file.name.toLowerCase().endsWith(".png")) {
       const payload = await extractPortablePayload(file);
       if (payload) {
-        importJsonPayload(payload, file.name);
-        return;
+        if (portableStateChanged(before)) throw new Error("Данные изменились во время чтения файла. Импорт отменён; повторите попытку.");
+        return importJsonPayload(payload, file.name);
       }
       await addMediaAsset(file);
-      return;
+      return true;
     }
     if (file.type.startsWith("image/")) {
       await addMediaAsset(file);
-      return;
+      return true;
     }
     const text = await file.text();
-    importJsonPayload(JSON.parse(text), file.name);
+    if (portableStateChanged(before)) throw new Error("Данные изменились во время чтения файла. Импорт отменён; повторите попытку.");
+    return importJsonPayload(JSON.parse(text), file.name);
   }
 
   async function importPortableFiles(files: FileList | File[]) {
-    for (const file of Array.from(files)) {
-      try {
-        await importPortableFile(file);
-      } catch (error) {
-        setImportMessage(`Не удалось импортировать «${file.name}»: ${error instanceof Error ? error.message : "файл повреждён или не распознан"}`);
-      }
-    }
+    if (importQueue.current || importRunning.current) { setImportMessage("Импорт уже выполняется. Дождитесь его завершения."); return; }
+    const incoming = Array.from(files);
+    if (!incoming.length) return;
+    importQueue.current = { files: incoming, index: 0 };
+    setImportQueueStep((step) => step + 1);
   }
 
   function removeMediaAsset(id: string) {
@@ -1405,6 +1537,10 @@ function App() {
   if (protectedBuild || protectedHeroes) {
     const protectedData = protectedBuild ?? protectedHeroes!;
     return <main className="appShell" style={{ padding: 32 }}><div role="alert"><h1>Данные сохранены без изменений</h1><p>{protectedData.reason}. Эта версия не может безопасно открыть данные; редактирование и синхронизация отключены.</p>{protectedBuild && <button onClick={() => downloadText("исходный-герой.json", protectedBuild.raw)}>Скачать исходного героя</button>}{protectedHeroes && <button onClick={() => downloadText("исходная-картотека.json", protectedHeroes.raw)}>Скачать исходную картотеку</button>}</div></main>;
+  }
+
+  if (!legacyReady && legacyBuild) {
+    return <main className="appShell" style={{ padding: 32 }}><div role="status"><h1>{catalogFailed ? "Не удалось загрузить правила" : "Загружаем правила для сохранённого героя"}</h1><p>{catalogFailed ? "Старое сохранение не изменено. Проверьте соединение и обновите страницу." : "В старом сохранении навыки определяются по формам. Дождитесь загрузки полного каталога."}</p><button onClick={() => downloadText("исходный-герой.json", legacyBuild)}>Скачать исходного героя</button>{catalogFailed && <button onClick={() => window.location.reload()}>Повторить загрузку</button>}</div></main>;
   }
   return (
     <main className="appShell">
@@ -1700,7 +1836,9 @@ function App() {
               build={build}
               savedHeroes={savedHeroes}
               activeSavedHeroId={activeSavedHeroId}
-              saveCurrentHero={saveCurrentHero}
+              saveCurrentHero={() => saveCurrentHero()}
+              saveAsNewHero={() => saveCurrentHero(true)}
+              newHero={newHero}
               loadSavedHero={loadSavedHero}
               deleteSavedHero={deleteSavedHero}
             />
@@ -1750,7 +1888,7 @@ function App() {
             activeSavedHeroId={activeSavedHeroId}
             currentHero={build}
             saveEncounterPreset={saveEncounterPreset}
-            saveCurrentHero={saveCurrentHero}
+            saveCurrentHero={() => saveCurrentHero()}
             loadEncounterPreset={loadEncounterPreset}
             deleteEncounterPreset={deleteEncounterPreset}
             openSavedHeroBuilder={openSavedHeroBuilder}

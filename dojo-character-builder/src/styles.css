@@ -4475,6 +4475,7 @@ button:disabled, button:disabled * { cursor: default; }
 .itemDetailsToolbar button { border: 0; border-radius: 0; padding: 9px 12px; background: var(--surface-3); color: var(--ink); font-weight: 800; cursor: pointer; }
 .itemDetailsToolbar button:focus-visible { outline: 2px solid var(--c-archetype); outline-offset: 3px; }
 .itemDetailsDialog .rulesPanel { border: 0; border-radius: 0; box-shadow: none; background: transparent; padding: 20px; }
+:root[data-theme="dark"] .itemDetailsDialog .rulesSection h3 { color: #80d5a5; }
 @media (max-width: 600px) { .itemDetailsDialog { width: calc(100vw - 20px); max-height: 90dvh; } .itemDetailsDialog .rulesPanel { padding: 16px; } }
 
 /* Одна рабочая область: сначала стойки, затем варианты для активного выбора. */

@@ -80,6 +80,21 @@ export function derivedSkillIds(data: BuilderData, build: CharacterBuild): strin
   return [...new Set(ids)];
 }
 
+/** Recalculate form skills while preserving a replacement of an unchanged form skill. */
+export function skillsAfterFormChange(data: BuilderData, current: CharacterBuild, stances: CharacterBuild["stances"]): string[] {
+  const previous = derivedSkillIds(data, current);
+  const replacement = current.skillIds.find((id) => !previous.includes(id));
+  const replaced = replacement ? previous.find((id) => !current.skillIds.includes(id)) : undefined;
+  const next = derivedSkillIds(data, { ...current, stances });
+  if (replacement && !(replaced && !next.includes(replaced)) && !next.includes(replacement)) {
+    const index = replaced ? next.indexOf(replaced) : -1;
+    if (index >= 0) next.splice(index, 1);
+    if (next.length < 3) next.push(replacement);
+    else next[Math.min(current.skillIds.indexOf(replacement), next.length - 1)] = replacement;
+  }
+  return next;
+}
+
 export function selectedStyleFamilies(data: BuilderData, build: CharacterBuild): string[] {
   return build.stances
     .map((stance) => itemById(data, stance.styleId)?.family)
@@ -153,7 +168,8 @@ export function normalizeBuild(data: BuilderData, build: Partial<CharacterBuild>
     updatedAt: build.updatedAt ?? new Date().toISOString(),
   };
 
-  if (normalized.skillIds.length === 0 && data.items.some((item) => item.kind === "skill")) {
+  // An explicit empty list is a player's choice; only legacy records without the field need migration.
+  if (build.skillIds === undefined && data.items.some((item) => item.kind === "skill")) {
     normalized.skillIds = derivedSkillIds(data, normalized);
   }
   return normalized;
