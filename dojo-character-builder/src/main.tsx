@@ -1150,6 +1150,7 @@ function App() {
 
   function goToBuilderStep(step: StepId) {
     setActiveStep(step);
+    window.scrollTo({ top: 0, behavior: "auto" });
     if (step === "archetypes") setActiveKind("archetype");
     if (step === "stances" || step === "forms") setActiveKind("form");
     if (step === "styles") setActiveKind("style");
@@ -1620,6 +1621,10 @@ function App() {
               </article>
             ); })}
           </div>
+          {currentSteps.findIndex((step) => step.id === activeStep) < currentSteps.length - 1 && <div className="catalogNext">
+            <span aria-live="polite">{activeStep === "archetypes" ? `Архетипы: ${chosenArchetypes.length} из ${creationPathLimit(build.creationPath)}` : activeStep === "stances" ? `Стойки: ${build.stances.filter((stance) => stance.formId && stance.styleId).length} из ${build.stances.length}` : activeStep === "forms" ? `Формы: ${build.stances.filter((stance) => stance.formId).length} из ${build.stances.length}` : activeStep === "styles" ? `Стили: ${build.stances.filter((stance) => stance.styleId).length} из ${build.stances.length}` : activeStep === "stat" ? (build.statId ? "Стать выбрана" : "Выберите стать") : activeStep === "skills" ? `Навыки форм: ${build.skillIds.length} из 3` : ""}</span>
+            <button type="button" onClick={() => { const index = currentSteps.findIndex((step) => step.id === activeStep); if (index >= 0 && index < currentSteps.length - 1) goToBuilderStep(currentSteps[index + 1].id); }}>Далее: {currentSteps[currentSteps.findIndex((step) => step.id === activeStep) + 1]?.label}</button>
+          </div>}
         </aside>
         )}
 
@@ -1971,15 +1976,19 @@ function App() {
                 <p>{archetypeAbility(item, build.creationPath) || "Способность не найдена в данных."}</p>
               </div>
             ))}
-            {build.creationPath === "vortex" && <p>Формы и стили не закреплены друг за другом: сочетайте их заново каждый ход.</p>}
-            {build.stances.map((stance, index) => (
+            {build.creationPath === "vortex" ? <div className="sheetVortexChoices">
+              <p>Формы и стили не закреплены друг за другом: сочетайте их заново каждый ход.</p>
+              <strong>Формы</strong>
+              <p>{build.stances.map((slot) => itemById(data, slot.formId)?.nameRu ?? "Не выбрана").join(" · ")}</p>
+              <strong>Стили</strong>
+              <p>{build.stances.map((slot) => itemById(data, slot.styleId)?.nameRu ?? "Не выбран").join(" · ")}</p>
+            </div> : build.stances.map((stance, index) => (
               <div className="sheetStance" key={stance.id}>
                 <span>{index + 1}</span>
                 <div>
-                  <strong>{build.creationPath === "vortex" ? `Выбор ${index + 1}` : stance.name}</strong>
+                  <strong>{stance.name}</strong>
                   <p>
-                    {build.creationPath === "vortex" ? "Доступные форма и стиль: " : ""}
-                    {itemById(data, stance.formId)?.nameRu ?? "Форма"}{build.creationPath === "vortex" ? " / " : " + "}{itemById(data, stance.styleId)?.nameRu ?? "Стиль"}
+                    {itemById(data, stance.formId)?.nameRu ?? "Форма"} + {itemById(data, stance.styleId)?.nameRu ?? "Стиль"}
                     {itemById(data, stance.formId)?.actionDice ? ` · ${itemById(data, stance.formId)?.actionDice}` : ""}
                   </p>
                 </div>

@@ -111,6 +111,13 @@ describe("normalizeBuild", () => {
 });
 
 describe("validateBuild", () => {
+  it("сообщает о недостающих формах и стилях Вихря отдельно, без фиксированных пар", () => {
+    const build = { ...validAdeptBuild(), creationPath: "vortex" as const, stances: validAdeptBuild().stances.map((slot, index) => ({ ...slot, formId: index === 1 ? undefined : slot.formId, styleId: index === 2 ? undefined : slot.styleId })) };
+    const issues = validateBuild(data, build);
+    expect(issues).toContainEqual(expect.objectContaining({ title: "Не хватает форм Вихря", detail: "Выбрано 2 из 3 форм." }));
+    expect(issues).toContainEqual(expect.objectContaining({ title: "Не хватает стилей Вихря", detail: "Выбрано 2 из 3 стилей." }));
+    expect(issues.some((issue) => /Стойка \d не собрана/.test(issue.title))).toBe(false);
+  });
   it.each(["adept", "vortex"] as const)("не подтверждает полную проверку Запретного стиля для %s", (creationPath) => {
     const forbiddenData: BuilderData = { ...data, items: [
       ...data.items,

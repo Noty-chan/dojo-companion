@@ -1053,6 +1053,8 @@ a.homeLaunchRow.table {
   color: var(--ink);
   font-size: 18px;
 }
+.vortexSheetHint { margin: 0; color: var(--muted); line-height: 1.5; }
+.playSheetColumns h4 { margin: 8px 0 0; }
 
 .playStance,
 .playAbility {
@@ -4440,6 +4442,8 @@ button:disabled, button:disabled * { cursor: default; }
 .heroesLayout .stanceCard.selected { border-top: 3px solid var(--c-style); background: var(--surface-2); box-shadow: none; }
 .heroesLayout .buildSlot, .heroesLayout .miniAction { border-radius: 0; border-width: 0 0 0 4px; box-shadow: none; }
 .heroesLayout .sheetPreview, .heroesLayout .rulesPanel, .heroesLayout .validationBox, .heroesLayout .exportPanel { border: 0; border-radius: 0; box-shadow: none; }
+.heroesLayout .playSheetColumns > section { border: 0; border-radius: 0; }
+.heroesLayout .playStance, .heroesLayout .playAbility { border: 0; border-radius: 0; border-bottom: 1px solid var(--line); }
 .heroesLayout .previewDisclosure { border: 0; border-top: 1px solid var(--line); padding: 12px 0; }
 .heroesLayout .previewDisclosure > summary { cursor: pointer; color: var(--ink); font-weight: 800; }
 .heroesLayout .previewDisclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -4500,6 +4504,10 @@ button:disabled, button:disabled * { cursor: default; }
 .choiceWorkspace .libraryPanel { order: 1; position: static; max-height: none; overflow: visible; }
 .choiceWorkspace .previewPanel { display: none; }
 .choiceWorkspace .libraryList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); max-height: none; overflow: visible; }
+.catalogNext { position: sticky; bottom: 0; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px -12px -12px; padding: 10px 12px; background: var(--surface-2); border-top: 1px solid var(--line); box-shadow: 0 -4px 8px #0002; }
+.catalogNext span { font-size: 13px; font-weight: 700; }
+.catalogNext button { flex-shrink: 0; min-height: 42px; padding: 8px 14px; border: 0; border-radius: 0; background: var(--c-archetype); color: #fff; font-weight: 800; }
+:root[data-theme="dark"] .catalogNext button { color: #14141b; }
 .choiceWorkspace .libraryEntry .cardSummary { -webkit-line-clamp: 3; }
 .stanceChooser { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
 .stanceChooser button { flex: 1 1 190px; text-align: left; padding: 10px 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 3px solid var(--line); cursor: pointer; }

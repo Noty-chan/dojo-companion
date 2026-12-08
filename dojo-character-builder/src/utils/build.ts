@@ -209,16 +209,23 @@ export function validateBuild(data: BuilderData, build: CharacterBuild): Validat
   const usedForms = new Map<string, number>();
   const usedStyles = new Map<string, number>();
   build.stances.forEach((stance, index) => {
-    if (!stance.formId || !stance.styleId) {
+    if (path !== "vortex" && (!stance.formId || !stance.styleId)) {
       issues.push({
         level: "error",
         title: `Стойка ${index + 1} не собрана`,
-        detail: path === "vortex" ? "Для Вихря это один из трёх доступных наборов формы и стиля." : "Для каждой стойки нужны форма и стиль.",
+        detail: "Для каждой стойки нужны форма и стиль.",
       });
     }
     if (stance.formId) usedForms.set(stance.formId, (usedForms.get(stance.formId) ?? 0) + 1);
     if (stance.styleId) usedStyles.set(stance.styleId, (usedStyles.get(stance.styleId) ?? 0) + 1);
   });
+
+  if (path === "vortex") {
+    const formCount = build.stances.filter((slot) => slot.formId).length;
+    const styleCount = build.stances.filter((slot) => slot.styleId).length;
+    if (formCount < 3) issues.push({ level: "error", title: "Не хватает форм Вихря", detail: `Выбрано ${formCount} из 3 форм.` });
+    if (styleCount < 3) issues.push({ level: "error", title: "Не хватает стилей Вихря", detail: `Выбрано ${styleCount} из 3 стилей.` });
+  }
 
   if (usedStyles.has("style-запретный-стиль")) {
     issues.push({

@@ -320,6 +320,30 @@ export function CharacterSheetWorkspace({
 
       <div className="playSheetColumns">
         <section>
+          {build.creationPath === "vortex" ? <>
+            <h3>Формы и стили Вихря</h3>
+            <p className="vortexSheetHint">Каждый ход сочетайте одну из выбранных форм с одним из стилей. Нельзя повторять форму или стиль два хода подряд.</p>
+            <h4>Формы</h4>
+            {build.stances.map((slot, index) => {
+              const form = itemById(data, slot.formId);
+              return <article key={`form-${slot.id}`} className="playStance"><span>{index + 1}</span><div>
+                <strong>{form?.nameRu ?? "Форма не выбрана"}</strong>
+                {form?.actionDice && <small>Кости: {form.actionDice}</small>}
+                {form?.rules.summary && <p>{form.rules.summary}</p>}
+                {!!form?.rules.actions?.length && <ActionPreview form={form} />}
+              </div></article>;
+            })}
+            <h4>Стили</h4>
+            {build.stances.map((slot, index) => {
+              const style = itemById(data, slot.styleId);
+              return <article key={`style-${slot.id}`} className="playStance"><span>{index + 1}</span><div>
+                <strong>{style?.nameRu ?? "Стиль не выбран"}</strong>
+                {style?.range && <small>Дальность: {style.range}</small>}
+                {style?.rules.summary && <p>{style.rules.summary}</p>}
+                {!!style?.rules.actions?.length && <ActionPreview style={style} />}
+              </div></article>;
+            })}
+          </> : <>
           <h3>Стойки</h3>
           {build.stances.map((stance, index) => {
             const form = itemById(data, stance.formId);
@@ -336,6 +360,7 @@ export function CharacterSheetWorkspace({
               </article>
             );
           })}
+          </>}
         </section>
         <section>
           <h3>Способности</h3>

@@ -21,6 +21,7 @@ interface SheetStance {
 }
 
 interface ResolvedSheet {
+  isVortex: boolean;
   name: string;
   player: string;
   pathLabel: string;
@@ -34,6 +35,7 @@ interface ResolvedSheet {
 
 function resolveSheet(data: BuilderData, build: CharacterBuild): ResolvedSheet {
   return {
+    isVortex: build.creationPath === "vortex",
     name: build.characterName.trim() || "Без имени",
     player: build.playerName.trim(),
     pathLabel: creationPathLabels[build.creationPath],
@@ -94,6 +96,11 @@ export function exportCharacterJson(data: BuilderData, build: CharacterBuild) {
       skills: sheet.skills,
       customSkill: sheet.customSkill,
       stances: sheet.stances,
+      ...(sheet.isVortex ? {
+        vortexIndependentChoices: true,
+        forms: sheet.stances.map((stance) => stance.form),
+        styles: sheet.stances.map((stance) => stance.style),
+      } : {}),
     },
   };
   downloadText(`${safeFileName(build.characterName)}.dojo-character.json`, JSON.stringify(payload, null, 2));
@@ -145,6 +152,10 @@ export function exportPrintableHtml(data: BuilderData, build: CharacterBuild) {
     )
     .join("");
 
+  const vortexBlocks = (["form", "style"] as const).map((kind) => `<h3>${kind === "form" ? "Формы" : "Стили"}</h3>` + s.stances.map((st) => {
+    const item = st[kind];
+    return `<div class="stance"><div class="part ${kind}"><strong>${esc(item?.nameRu ?? "—")}</strong><em>${esc([item?.range && `дальность ${item.range}`, item?.actionDice].filter(Boolean).join(" · "))}</em><p>${esc(item?.rules.summary ?? "")}</p></div>${actionsHtml(item?.rules.actions ?? [])}</div>`;
+  }).join("")).join("");
   const stanceBlocks = s.stances
     .map((st) => {
       const form = st.form;
@@ -228,9 +239,9 @@ export function exportPrintableHtml(data: BuilderData, build: CharacterBuild) {
   }</div></div></header>
   <div class="body">
     ${abilityBlocks || '<div class="block"><p>Архетип не выбран.</p></div>'}
-    <h2 class="sec">Стойки</h2>
-    <div class="stanceTools"><button type="button" onclick="document.querySelectorAll('details.stance').forEach(x=>x.open=true)">Развернуть все</button><button type="button" onclick="document.querySelectorAll('details.stance').forEach(x=>x.open=false)">Свернуть все</button></div>
-    ${stanceBlocks}
+    <h2 class="sec">${s.isVortex ? "Формы и стили Вихря" : "Стойки"}</h2>
+    ${s.isVortex ? "" : `<div class="stanceTools"><button type="button" onclick="document.querySelectorAll('details.stance').forEach(x=>x.open=true)">Развернуть все</button><button type="button" onclick="document.querySelectorAll('details.stance').forEach(x=>x.open=false)">Свернуть все</button></div>`}
+    ${s.isVortex ? `<p>Каждый ход сочетайте форму и стиль заново; нельзя повторять форму или стиль два хода подряд.</p>${vortexBlocks}` : stanceBlocks}
     <h2 class="sec">Стать</h2>
     <div class="block stat" style="border-left-color:${KIND_COLOR.stat};background:#fdf7ec">
       <h3>${esc(s.stat?.nameRu ?? "Стать не выбрана")}</h3>
@@ -389,7 +400,11 @@ function sheetPlainText(s: ResolvedSheet): string {
     if (ability) lines.push(ability);
     lines.push("");
   }
-  s.stances.forEach((st) => {
+  if (s.isVortex) {
+    lines.push("ФОРМЫ И СТИЛИ ВИХРЯ: сочетайте их заново каждый ход; не повторяйте форму или стиль два хода подряд.");
+    lines.push(`ФОРМЫ: ${s.stances.map((st) => st.form?.nameRu ?? "—").join(", ")}`);
+    lines.push(`СТИЛИ: ${s.stances.map((st) => st.style?.nameRu ?? "—").join(", ")}`);
+  } else s.stances.forEach((st) => {
     lines.push(`СТОЙКА ${st.index}: ${st.name}`);
     lines.push(`  Форма: ${st.form?.nameRu ?? "—"}`);
     lines.push(`  Стиль: ${st.style?.nameRu ?? "—"}`);
@@ -416,8 +431,8 @@ export function exportTtsObject(data: BuilderData, build: CharacterBuild) {
   s.archetypes.forEach(({ item }) => specs.push(specForItem(item, "Архетип", nextDeck())));
   if (s.stat) specs.push(specForItem(s.stat, "Стать", nextDeck()));
   s.stances.forEach((st) => {
-    if (st.form) specs.push(specForItem(st.form, `Стойка ${st.index} · Форма`, nextDeck()));
-    if (st.style) specs.push(specForItem(st.style, `Стойка ${st.index} · Стиль`, nextDeck()));
+    if (st.form) specs.push(specForItem(st.form, s.isVortex ? "Форма Вихря" : `Стойка ${st.index} · Форма`, nextDeck()));
+    if (st.style) specs.push(specForItem(st.style, s.isVortex ? "Стиль Вихря" : `Стойка ${st.index} · Стиль`, nextDeck()));
   });
 
   // A title/summary card so a single hover reveals the whole build.
@@ -476,15 +491,29 @@ export function exportTtsObject(data: BuilderData, build: CharacterBuild) {
 export async function exportSheetPng(data: BuilderData, build: CharacterBuild) {
   const s = resolveSheet(data, build);
   const width = 1480;
-  const maxHeight = 5200;
   const pad = 80;
   const contentWidth = width - pad * 2;
+  const printStances = s.isVortex ? [
+    ...s.stances.map((st) => ({ ...st, name: "Форма", style: undefined, actions: st.form?.rules.actions ?? [] })),
+    ...s.stances.map((st) => ({ ...st, name: "Стиль", form: undefined, actions: st.style?.rules.actions ?? [] })),
+  ] : s.stances;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
-  canvas.height = maxHeight;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  // Measure before allocating the backing canvas, so long rules are never cropped.
+  const abilityHeight = s.archetypes.reduce((sum, { item, ability }) => sum + 78 + 34 * wrapLines(ctx, ability || item.rules.ability || item.rules.summary || "", contentWidth - 36, "400 25px Arial").length, 0);
+  const stanceHeight = printStances.reduce((sum, st) => {
+    const formLines = wrapLines(ctx, st.form?.rules.summary ?? "", contentWidth / 2 - 60, "400 22px Arial").length;
+    const styleLines = wrapLines(ctx, st.style?.rules.summary ?? "", contentWidth / 2 - 60, "400 22px Arial").length;
+    const actionsHeight = st.actions.reduce((total, action) => total + 30 + 28 * wrapLines(ctx, action.effect, contentWidth - 230, "400 22px Arial").length, 0);
+    return sum + 60 + 112 + Math.max(formLines, styleLines) * 30 + (actionsHeight ? actionsHeight + 14 : 0) + 40;
+  }, 0);
+  const statHeight = 32 * wrapLines(ctx, s.stat?.rules.ability || s.stat?.rules.summary || "", contentWidth - 36, "400 24px Arial").length;
+  const notesHeight = 30 * wrapLines(ctx, s.notes, contentWidth, "400 23px Arial").length;
+  const maxHeight = Math.ceil(900 + abilityHeight + stanceHeight + statHeight + notesHeight + (s.skills.length + 1) * 50);
+  canvas.height = maxHeight;
 
   ctx.fillStyle = "#f6f7f4";
   ctx.fillRect(0, 0, width, maxHeight);
@@ -528,17 +557,22 @@ export async function exportSheetPng(data: BuilderData, build: CharacterBuild) {
   y += 6;
   ctx.fillStyle = "#5d6b72";
   ctx.font = "800 22px Arial";
-  ctx.fillText("СТОЙКИ", pad, y);
+  ctx.fillText(s.isVortex ? "ФОРМЫ И СТИЛИ ВИХРЯ — СОЧЕТАЙТЕ ЗАНОВО КАЖДЫЙ ХОД" : "СТОЙКИ", pad, y);
   y += 22;
+  if (s.isVortex) {
+    ctx.font = "400 20px Arial";
+    ctx.fillText("Нельзя повторять форму или стиль два хода подряд.", pad, y + 20);
+    y += 34;
+  }
 
   // Stance cards
-  s.stances.forEach((st) => {
-    const formSummary = wrapLines(ctx, st.form?.rules.summary ?? "", contentWidth / 2 - 60, "400 22px Arial").slice(0, 3);
-    const styleSummary = wrapLines(ctx, st.style?.rules.summary ?? "", contentWidth / 2 - 60, "400 22px Arial").slice(0, 3);
+  printStances.forEach((st) => {
+    const formSummary = wrapLines(ctx, st.form?.rules.summary ?? "", contentWidth / 2 - 60, "400 22px Arial");
+    const styleSummary = wrapLines(ctx, st.style?.rules.summary ?? "", contentWidth / 2 - 60, "400 22px Arial");
     // Все действия стойки: срез до 4 терял действия у стоек с 5+ (форма + стиль).
     const actionsBlocks = st.actions.map((a) => ({
       a,
-      lines: wrapLines(ctx, a.effect, contentWidth - 230, "400 22px Arial").slice(0, 2),
+      lines: wrapLines(ctx, a.effect, contentWidth - 230, "400 22px Arial"),
     }));
     const headH = 60;
     const partsH = 112 + Math.max(formSummary.length, styleSummary.length) * 30;
@@ -565,8 +599,8 @@ export async function exportSheetPng(data: BuilderData, build: CharacterBuild) {
 
     const colY = y + headH + 6;
     const col2X = pad + contentWidth / 2 + 12;
-    drawSlot(ctx, pad + 22, colY, "#4169b2", "ФОРМА", st.form?.nameRu ?? "—", formSummary);
-    drawSlot(ctx, col2X, colY, "#c53d2f", "СТИЛЬ", st.style?.nameRu ?? "—", styleSummary);
+    if (!s.isVortex || st.name === "Форма") drawSlot(ctx, pad + 22, colY, "#4169b2", "ФОРМА", st.form?.nameRu ?? "—", formSummary);
+    if (!s.isVortex || st.name === "Стиль") drawSlot(ctx, s.isVortex ? pad + 22 : col2X, colY, "#c53d2f", "СТИЛЬ", st.style?.nameRu ?? "—", styleSummary);
 
     let ay = colY + partsH;
     actionsBlocks.forEach(({ a, lines }) => {
@@ -588,7 +622,7 @@ export async function exportSheetPng(data: BuilderData, build: CharacterBuild) {
   ctx.fillText("СТАТЬ И НАВЫКИ", pad, y);
   y += 22;
   const statText = s.stat?.rules.ability || s.stat?.rules.summary || "";
-  const statLines = wrapLines(ctx, statText, contentWidth - 36, "400 24px Arial").slice(0, 6);
+  const statLines = wrapLines(ctx, statText, contentWidth - 36, "400 24px Arial");
   const statH = 60 + statLines.length * 32;
   panel(ctx, pad, y, contentWidth, statH, "#fdf7ec", "#c9831f");
   ctx.fillStyle = "#a8660f";
@@ -618,7 +652,7 @@ export async function exportSheetPng(data: BuilderData, build: CharacterBuild) {
     y += 10;
   }
 
-  const finalHeight = Math.min(maxHeight, y + pad);
+  const finalHeight = Math.ceil(y + pad);
 
   // Crop to actual content height.
   const out = document.createElement("canvas");
